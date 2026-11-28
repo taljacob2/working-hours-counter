@@ -11,6 +11,7 @@ A personal work-hours tracking app built with **Svelte + Supabase**, deployed to
 - **Calendar view** — per-day summaries with color-coded OT borders
 - **Editable logs** — edit timestamp, platform, action, and note; or delete
 - **CSV export** — filter by month and download
+- **HR office-hours import** — upload the company's monthly `.xls` (Settings → Excel Reports) and its clock-in/out times replace the app's office logs for that month, and its vacation days become off days; home sessions that collide with those hours or the commute gap are moved (keeping their length) rather than cut, every change is previewed first, and the import can be reverted from that month's Rebalance history
 - **Dark / light mode** — auto-detected, manually toggleable
 - **Supabase backend** — data persists across devices and browser restarts
 
@@ -190,6 +191,7 @@ src/
 ├── screens/
 │   ├── ConfigScreen.svelte
 │   ├── SignInScreen.svelte
+│   ├── LoadFailedScreen.svelte
 │   ├── MainScreen.svelte
 │   ├── LogsScreen.svelte
 │   └── SettingsScreen.svelte
@@ -201,6 +203,29 @@ src/
 ├── main.js
 └── app.css
 ```
+
+---
+
+## Development
+
+### Tests
+
+```bash
+npm test          # HR import rules and what loads at sign-in (tests/*.test.mjs) — Node's built-in runner, no extra dependencies
+npm run test:py   # reading HR's sheet (tests/test_parse_office_hours.py) — needs `pip install -r requirements.txt`
+```
+
+Both suites, and a production build, also run on every pull request and on every push to `master` ([`.github/workflows/tests.yml`](./.github/workflows/tests.yml)); they need no secrets.
+
+Real HR files hold personal attendance data and are git-ignored, so the tests use a synthetic sheet built by [`tests/hr_sample.py`](./tests/hr_sample.py). Running that file rewrites `tests/fixtures/hr_sample.xls`, the copy the dev harness loads.
+
+### Trying the HR import without an account
+
+`npm run dev`, then open http://localhost:5173/working-hours-counter/dev/hr-import.html. That page ([`dev/hr-import-harness.js`](./dev/hr-import-harness.js)) mounts the real import card and Logs screen over fake logs and an in-memory stand-in for Supabase, so preview → apply → revert can be exercised without touching real data. It isn't referenced by `index.html`, so it never ships in the production build.
+
+### Trying the whole app without an account
+
+`npm run dev`, then open http://localhost:5173/working-hours-counter/dev/app.html. That page ([`dev/app-harness.js`](./dev/app-harness.js)) runs the real app, sign-in screen included, over a fake account: [`dev/fake-supabase.js`](./dev/fake-supabase.js) answers every request the Supabase client makes from tables kept in the browser tab, and refuses any request to another host, so nothing reaches a real project even when `.env` names one. Any email and password sign in. The account comes with a month of logs and a value for every setting that differs from the default, which makes a setting that failed to load easy to spot; `__settings()` in the console lists them. To see what the app does when a read fails, add `?fail=work_logs.select` (or another table and operation) to the address, or set `__failNext` in the console; `__failNext = 'auth.logout'` makes the next sign-out fail as if the server could not be reached. A reload keeps the session and what was saved, and the Reset button starts over. Like the page above, it never ships in the production build.
 
 ---
 

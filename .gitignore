@@ -262,3 +262,9 @@ __marimo__/
 # ---- Excel Sheets
 *.xls
 *.xlsx
+# …except the synthetic sheet the tests and dev harness use (built by tests/hr_sample.py)
+!tests/fixtures/*.xls
+
+# A person's own Claude Code settings and worktrees for this repository, never the team's (bowline init).
+.claude/settings.local.json
+.claude/worktrees/

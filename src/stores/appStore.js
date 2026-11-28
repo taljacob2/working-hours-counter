@@ -1,7 +1,7 @@
 import { writable, derived } from 'svelte/store'
 
 // ── Auth / setup ──────────────────────────────────────────────
-export const screen = writable('loading') // 'loading' | 'config' | 'signin' | 'main' | 'logs' | 'settings'
+export const screen = writable('loading') // 'loading' | 'config' | 'signin' | 'loadfailed' | 'main' | 'logs' | 'analytics' | 'settings'
 export const user = writable(null)
 
 // ── Data ──────────────────────────────────────────────────────

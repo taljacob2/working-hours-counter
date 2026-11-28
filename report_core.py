@@ -375,6 +375,105 @@ def parse_header(sheet):
     }
 
 
+PRINT_DATE_RE = re.compile(r'הודפס בתאריך\s*(\d{2})/(\d{2})/(\d{2})')
+
+
+def parse_month_year(sheet):
+    """(month, year) from the title row's 'MM/YY' (row 1), or None if the
+    sheet doesn't carry one."""
+    if sheet.nrows < 2:
+        return None
+    m = re.search(r'(\d{2})/(\d{2})', str(sheet.cell_value(1, 0) or ''))
+    if not m:
+        return None
+    return int(m.group(1)), 2000 + int(m.group(2))
+
+
+def clock_time_str(val):
+    """A real clock time from an entry/exit cell as 'HH:MM', or None for
+    anything that isn't one: an empty slot ('-'), the 'חופש' marker, or a
+    '*08:00' nominal placeholder. Stricter than parse_xls_time(), which maps
+    unparseable text to 00:00 — fine for summing a day's hours, wrong for
+    deciding whether HR actually recorded a clock-in."""
+    if isinstance(val, float):
+        return float_to_time_str(val)
+    if isinstance(val, str) and re.match(r'^\d{1,2}:\d{2}$', val.strip()):
+        return float_to_time_str(time_str_to_float(val))
+    return None
+
+
+def parse_office_hours(rb, sheet):
+    """Extract each day's entry/exit pairs from a company .xls, so the app can
+    adopt HR's attendance record as its office hours. Read-only — never
+    writes anything.
+
+    Each interval carries a 'source': 'hr' for the company's own entries, or
+    'home' / 'office_backfill' for cells this app itself wrote during an
+    earlier merge (recognised by the font colours write_slot() applies), so
+    the caller can avoid re-importing its own data as HR-confirmed. Home
+    hours merged with colouring switched off are indistinguishable here; the
+    caller matches those against its own logs instead.
+
+    A day whose slot has a clock-in without a clock-out (or vice versa) is
+    flagged 'incomplete' rather than guessed at. 'printDate' ('YYYY-MM-DD',
+    or '' if the footer has none) is the day the sheet was exported — it has
+    no data yet for that day onward.
+    """
+    month_year = parse_month_year(sheet)
+    if month_year is None:
+        raise ValueError("Couldn't find the report month (MM/YY) in the file's title — is this a monthly hours report?")
+    month, year = month_year
+
+    days = []
+    for r in range(FIRST_DAY_ROW, sheet.nrows):
+        cell_val = sheet.cell_value(r, 1)
+        if not cell_val:
+            break
+
+        parsed_day = re.match(r'^(\d{2})/(\d{2})\s+([א-ת])$', str(cell_val).strip())
+        if not parsed_day:
+            continue
+
+        intervals = []
+        incomplete = False
+        for p in range(3):
+            col_ent = 2 + 2 * p
+            ent = clock_time_str(sheet.cell_value(r, col_ent))
+            ex = clock_time_str(sheet.cell_value(r, col_ent + 1))
+            if ent is None and ex is None:
+                continue
+            if ent is None or ex is None:
+                incomplete = True
+                continue
+            colour = font_colour_at(rb, sheet, r, col_ent)
+            if colour == COLOUR_HOME:
+                source = 'home'
+            elif colour == COLOUR_OFFICE_GAP:
+                source = 'office_backfill'
+            else:
+                source = 'hr'
+            intervals.append({'start': ent, 'end': ex, 'source': source})
+
+        days.append({
+            'date': f"{year}-{month:02d}-{int(parsed_day.group(1)):02d}",
+            'vacation': sheet.cell_value(r, 2) == 'חופש',
+            'incomplete': incomplete,
+            'intervals': intervals,
+        })
+
+    if not days:
+        raise ValueError("Couldn't find any day rows in the file — is this a monthly hours report?")
+
+    print_date = ''
+    for r in range(max(0, sheet.nrows - 6), sheet.nrows):
+        for c in range(sheet.ncols):
+            m = PRINT_DATE_RE.search(str(sheet.cell_value(r, c)))
+            if m:
+                print_date = f"20{m.group(3)}-{m.group(2)}-{m.group(1)}"
+
+    return {'year': year, 'month': month, 'printDate': print_date, 'days': days}
+
+
 def load_logs_by_date(path):
     logs_by_date = {}
     if os.path.exists(path):

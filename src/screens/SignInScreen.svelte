@@ -1,6 +1,6 @@
 <script>
   import { getSupabase } from '../lib/supabase.js'
-  import { screen, user, logs, requiredHours, minimumDailyHours, use24HourFormat, loading, showToast } from '../stores/appStore.js'
+  import { screen, user, showToast } from '../stores/appStore.js'
   import { byTs } from '../lib/timeUtils.js'
   import { OAUTH_PROVIDERS, hasEnabledOAuthProvider } from '../lib/authProviders.js'
   import PasswordVisibilityToggle from '../components/PasswordVisibilityToggle.svelte'
@@ -12,6 +12,10 @@
   let busy = false
   let mode = 'signin' // 'signin' | 'signup'
   let showPassword = false
+
+  // From App.svelte: loads the account's logs and settings, then opens the app.
+  // It throws when either cannot be read.
+  export let onSignedIn
 
   function switchMode(next) {
     mode = next
@@ -47,8 +51,7 @@
     user.set(data.user)
 
     try {
-      await loadAll(sb)
-      screen.set('main')
+      await onSignedIn(sb)
     } catch (e) {
       error = e.message || 'Failed to load data after sign in.'
     } finally {
@@ -73,8 +76,7 @@
       // returned a live session, so go straight in like a normal sign-in.
       user.set(data.user)
       try {
-        await loadAll(sb)
-        screen.set('main')
+        await onSignedIn(sb)
       } catch (e) {
         error = e.message || 'Failed to load data after sign up.'
       } finally {
@@ -89,29 +91,6 @@
     mode = 'signin'
     password = ''
     busy = false
-  }
-
-  async function loadAll(sb) {
-    loading.set(true)
-    try {
-      const { data: logData, error: logErr } = await sb
-        .from('work_logs').select('*').order('timestamp', { ascending: true })
-      if (logErr) throw logErr
-      logs.set(logData || [])
-
-      const { data: settings } = await sb.from('work_settings').select('key, value')
-      const reqVal = settings?.find(s => s.key === 'requiredDailyHours')?.value
-      const minVal = settings?.find(s => s.key === 'minimumDailyHours')?.value
-      const use24Val = settings?.find(s => s.key === 'use24HourFormat')?.value
-
-      requiredHours.set(parseFloat(reqVal ?? localStorage.getItem('whl_req_hours') ?? '9'))
-      minimumDailyHours.set(parseFloat(minVal ?? localStorage.getItem('whl_min_hours') ?? '5'))
-
-      const local24 = localStorage.getItem('whl_24h_format')
-      use24HourFormat.set(use24Val ? use24Val === 'true' : (local24 ? local24 === 'true' : true))
-    } finally {
-      loading.set(false)
-    }
   }
 </script>
 
