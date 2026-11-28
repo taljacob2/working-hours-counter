@@ -25,12 +25,14 @@ and why.
   split only when no single gap is big enough. Why: the first version shortened such sessions, and the owner answered
   "i would like it to be moved and not cut entirely", with cutting kept for "the absolute worst case". Not chosen:
   keeping as much of the session in place as possible and moving only the overflow, because it leaves more fragments.
-- **Open: home time inside HR's office hours is cut by default (2026-11-27).** This default is Claude's choice and the
-  owner has not confirmed it. The part of a home session that lies inside the office stay itself is cut, and a
-  checkbox in the preview moves it instead. The reason for the default: HR already counts those hours as office
-  time, so moving them counts the same hours twice; in testing, a home session left running over an eight-hour office
-  day became a twenty-hour day when moved. It goes against the letter of cutting only in "the absolute worst case", so
-  it stays open until the owner says which default they want.
+- **Home time inside HR's office hours is moved by default too (2026-11-28).** The part of a home session that lies
+  inside the office stay itself is moved with the rest and keeps its length; a checkbox in the preview cuts it
+  instead. Asked whether moving should be the default, the owner answered "true". Until then the default was
+  Claude's choice, cutting, from 2026-11-27. The case against moving still holds, and the preview says it whenever
+  there is such time: HR already counts those hours as office time, so moving them can count the same hours twice. In
+  testing, a home session left running over an eight-hour office day became a twenty-hour day when moved. Claude's
+  question did not restate that reason, so the owner may still want it back; going back is one default in
+  `planHrImport` and one in the preview.
 - **Home time is otherwise cut only when the day is full (2026-11-27).** Apart from the entry above, a home session
   loses time only when its calendar day has no free time left for it. Moved time never crosses midnight, because a
   log belongs to the day in its `date_key`, and never lands in the future.

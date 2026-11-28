@@ -222,27 +222,28 @@ test('when no single gap is big enough the session is split, without stranding a
 
 // ── Home sessions: the two cases where time is cut ────────────────────────
 
-test('home time inside HR\'s office hours is cut, the rest of the session is moved', () => {
-  // 08:00-18:00 around an office stay of 09:00-17:00: 8h are office time, an hour on each side survives.
-  assert.equal(home(plan.resultLogs, '2026-07-05'), '07:15-08:15 17:45-18:45')
-  const spanning = day(plan, '2026-07-05').home[0]
-  assert.deepEqual([spanning.kind, spanning.reason, spanning.lostMs / MIN, spanning.overlapCutMs / MIN], ['shortened', 'overlap', 480, 480])
-
-  assert.equal(home(plan.resultLogs, '2026-07-07'), '')
-  const inside = day(plan, '2026-07-07').home[0]
-  assert.deepEqual([inside.kind, inside.lostMs / MIN, inside.overlapCutMs / MIN], ['removed', 60, 60])
-
-  assert.equal(plan.stats.lostHomeMs / MIN, 540, 'nothing is cut except time inside office hours')
-  assert.equal(plan.stats.overlapHomeMs / MIN, 540)
+test('home time inside HR\'s office hours is moved with the rest by default', () => {
+  // The owner chose this default on 2026-11-28 (docs/design.md).
+  assert.equal(home(plan.resultLogs, '2026-07-05'), '00:00-08:15 17:45-19:30')
+  assert.equal(day(plan, '2026-07-05').home[0].kind, 'split')
+  assert.equal(home(plan.resultLogs, '2026-07-07'), '07:15-08:15')
+  assert.equal(plan.stats.lostHomeMs, 0)
+  assert.equal(plan.stats.overlapHomeMs / MIN, 540, 'still reported, so the preview can say so and offer to cut it')
 })
 
-test('…unless asked to move that too', () => {
-  const p = planHrImport({ ...BASE, moveOfficeOverlap: true })
-  assert.equal(home(p.resultLogs, '2026-07-05'), '00:00-08:15 17:45-19:30')
-  assert.equal(day(p, '2026-07-05').home[0].kind, 'split')
-  assert.equal(home(p.resultLogs, '2026-07-07'), '07:15-08:15')
-  assert.equal(p.stats.lostHomeMs, 0)
-  assert.equal(p.stats.overlapHomeMs / MIN, 540, 'still reported, so the option stays on offer')
+test('…and cut when asked, the rest of the session still moved', () => {
+  const p = planHrImport({ ...BASE, moveOfficeOverlap: false })
+  // 08:00-18:00 around an office stay of 09:00-17:00: 8h are office time, an hour on each side survives.
+  assert.equal(home(p.resultLogs, '2026-07-05'), '07:15-08:15 17:45-18:45')
+  const spanning = day(p, '2026-07-05').home[0]
+  assert.deepEqual([spanning.kind, spanning.reason, spanning.lostMs / MIN, spanning.overlapCutMs / MIN], ['shortened', 'overlap', 480, 480])
+
+  assert.equal(home(p.resultLogs, '2026-07-07'), '')
+  const inside = day(p, '2026-07-07').home[0]
+  assert.deepEqual([inside.kind, inside.lostMs / MIN, inside.overlapCutMs / MIN], ['removed', 60, 60])
+
+  assert.equal(p.stats.lostHomeMs / MIN, 540, 'nothing is cut except time inside office hours')
+  assert.equal(p.stats.overlapHomeMs / MIN, 540)
 })
 
 test('a day with no free time left is the only other reason to cut', () => {
@@ -255,7 +256,8 @@ test('a day with no free time left is the only other reason to cut', () => {
 // ── Options ───────────────────────────────────────────────────────────────
 
 test('with the commute gap off, only sessions that truly overlap office hours are touched', () => {
-  const p = planHrImport({ ...BASE, enforceCommuteGap: false })
+  // With the overlap cut, so that the last line can check what is left of it.
+  const p = planHrImport({ ...BASE, enforceCommuteGap: false, moveOfficeOverlap: false })
   assert.equal(home(p.resultLogs, '2026-07-01'), '06:30-08:30 18:00-19:30')
   assert.equal(home(p.resultLogs, '2026-07-12'), '12:40-13:20')
   assert.equal(home(p.resultLogs, '2026-07-13'), '05:30-06:28 06:30-08:30')
@@ -272,11 +274,12 @@ test('no two logs of a day ever share a timestamp', () => {
     const seen = new Set()
     return ls.some(l => seen.has(l.date_key + l.timestamp) || !seen.add(l.date_key + l.timestamp))
   }
-  const noGap = planHrImport({ ...BASE, enforceCommuteGap: false })
+  // The overlap is cut here, which leaves home time right up against the office stay.
+  const noGap = planHrImport({ ...BASE, enforceCommuteGap: false, moveOfficeOverlap: false })
   assert.ok(!clash(plan.resultLogs))
   assert.ok(!clash(noGap.resultLogs))
   assert.ok(!clash(planHrImport({ ...BASE, commuteGapMinutes: 0 }).resultLogs))
-  assert.ok(!clash(planHrImport({ ...BASE, moveOfficeOverlap: true }).resultLogs))
+  assert.ok(!clash(planHrImport({ ...BASE, moveOfficeOverlap: false }).resultLogs))
 
   const net = (ls, dk, dir) => computeNetMs(ls.filter(l => l.date_key === dk)
     .sort((a, b) => (new Date(a.timestamp) - new Date(b.timestamp)) || dir * a.id.localeCompare(b.id)))

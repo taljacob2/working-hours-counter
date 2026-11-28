@@ -13,7 +13,7 @@
   // The parsed sheet waiting for review — null while the dropzone is showing.
   let parsed = null
   let enforceGap = true
-  let moveOverlap = false
+  let moveOverlap = true
   let removeUnlisted = false
   let applying = false
   let applyError = ''
@@ -121,7 +121,7 @@
       const xlsBytes = new Uint8Array(await file.arrayBuffer())
       parsed = await parseXlsOfficeHours(xlsBytes)
       enforceGap = true
-      moveOverlap = false
+      moveOverlap = true
       removeUnlisted = false
     } catch (err) {
       console.error(err)
@@ -258,9 +258,13 @@
       </p>
     {/if}
 
-    {#if plan.stats.overlapHomeMs && !moveOverlap}
+    {#if plan.stats.overlapHomeMs && moveOverlap}
       <p class="notice">
-        ℹ {fmtSpan(plan.stats.overlapHomeMs)} of home time sits inside HR's office hours themselves. HR already counts those hours as office time, so that part is cut rather than moved — moving it would count the same hours twice. Everything else keeps its full length. Tick the option below if you want it moved anyway.
+        ℹ {fmtSpan(plan.stats.overlapHomeMs)} of home time sits inside HR's office hours themselves. It is moved with the rest and keeps its full length, but HR already counts those hours as office time, so moving them can count the same hours twice. Untick the option below to cut that part instead.
+      </p>
+    {:else if plan.stats.overlapHomeMs}
+      <p class="notice">
+        ℹ {fmtSpan(plan.stats.overlapHomeMs)} of home time sits inside HR's office hours themselves. HR already counts those hours as office time, so that part is cut rather than moved. Everything else keeps its full length. Tick the option below to move it too.
       </p>
     {/if}
 
@@ -275,7 +279,7 @@
         {#if plan.stats.overlapHomeMs > 0}
           <label class="opt-row">
             <input type="checkbox" bind:checked={moveOverlap} disabled={applying} />
-            <span>Also move the {fmtSpan(plan.stats.overlapHomeMs)} of home time that sits inside HR's office hours, keeping its full length <em>(off: that part is cut, since HR already counts it as office time)</em></span>
+            <span>Move the {fmtSpan(plan.stats.overlapHomeMs)} of home time that sits inside HR's office hours too, keeping its full length <em>(off: that part is cut, since HR already counts it as office time)</em></span>
           </label>
         {/if}
         {#if plan.stats.unlistedDays > 0}

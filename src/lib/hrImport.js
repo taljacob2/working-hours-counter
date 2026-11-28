@@ -194,14 +194,15 @@ function resolveHomeSessions({ homeSessions, orphanTimes, office, gapMs, minSess
  * @param {number}  args.commuteGapMinutes
  * @param {number}  args.minHomeSessionMinutes
  * @param {boolean} args.enforceCommuteGap     false → only true overlaps with office hours count as a conflict
- * @param {boolean} args.moveOfficeOverlap     true → home time inside HR's office hours is moved too, instead of cut
+ * @param {boolean} args.moveOfficeOverlap     true, the default → home time inside HR's office hours is moved too;
+ *                                             false → that part is cut, since HR already counts it as office time
  * @param {boolean} args.removeUnlistedOffice  true → also delete office logs on covered days HR has no record of
  * @param {Date}    args.now
  */
 export function planHrImport({
   parsed, logs, dayOverrides = {},
   commuteGapMinutes = 0, minHomeSessionMinutes = 0,
-  enforceCommuteGap = true, moveOfficeOverlap = false, removeUnlistedOffice = false,
+  enforceCommuteGap = true, moveOfficeOverlap = true, removeUnlistedOffice = false,
   now = new Date(),
 }) {
   // Never less than a minute, even with the gap switched off or set to 0: a home
