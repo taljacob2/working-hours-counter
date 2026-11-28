@@ -6,6 +6,7 @@
   import { exportCsv, saveFile } from '../lib/exportUtils.js'
   import { monthBounds } from '../lib/timeUtils.js'
   import ExcelMergeButton from '../components/ExcelMergeButton.svelte'
+  import HrOfficeImportButton from '../components/HrOfficeImportButton.svelte'
   import ExcelReportOptions from '../components/ExcelReportOptions.svelte'
   import GenerateReportButton from '../components/GenerateReportButton.svelte'
   import CollapsibleSection from '../components/CollapsibleSection.svelte'
@@ -1029,6 +1030,8 @@
         ⚠ Couldn't load the Excel engine — check your connection and try again.
       </div>
     {/if}
+
+    <HrOfficeImportButton />
 
     <ExcelReportOptions />
 

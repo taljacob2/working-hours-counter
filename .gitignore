@@ -262,3 +262,5 @@ __marimo__/
 # ---- Excel Sheets
 *.xls
 *.xlsx
+# …except the synthetic sheet the tests and dev harness use (built by tests/hr_sample.py)
+!tests/fixtures/*.xls

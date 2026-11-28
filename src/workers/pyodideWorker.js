@@ -69,6 +69,9 @@ self.onmessage = async e => {
     } else if (action === 'parseHeader') {
       const [xlsBytes] = args
       result = webBridge.run_parse_header(xlsBytes)
+    } else if (action === 'parseOfficeHours') {
+      const [xlsBytes] = args
+      result = webBridge.run_parse_office_hours(xlsBytes)
     } else {
       throw new Error(`Unknown action: ${action}`)
     }

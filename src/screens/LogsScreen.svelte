@@ -2,6 +2,7 @@
   import { onDestroy } from 'svelte'
   import { user, logs, selectedDate, calCursor, logResolution, editingLogId, selectedDayLogs, showToast } from '../stores/appStore.js'
   import { getSupabase } from '../lib/supabase.js'
+  import { revertOverrideChanges } from '../lib/hrImport.js'
   import { fmtDuration, dateKey, computeNetMs, computeTotalMs, byTs,
            loggedDaysInMonth, monthBounds, monthCumulativeOtMs, isOffDay } from '../lib/timeUtils.js'
   import { requiredHours, minimumDailyHours, maximumDailyHours, commuteGapMinutes, use24HourFormat, offDays, dayOverrides, rebalHistoryCap, rebalRandomnessMinutes, rebalMinHomeSessionMinutes } from '../stores/appStore.js'
@@ -1129,6 +1130,17 @@
     isSaving = true
     const sb = getSupabase()
 
+    // An HR import also marks HR's vacation days as off days — put those back
+    // first, so a failure here leaves the entry untouched and revertable.
+    const overrideChanges = entry.delta.day_overrides || []
+    if (overrideChanges.length) {
+      const restored = revertOverrideChanges($dayOverrides, overrideChanges)
+      const { error } = await sb.from('work_settings').upsert([{ key: 'dayOverrides', value: JSON.stringify(restored) }])
+      if (error) { showToast('Revert failed: ' + error.message, 'error'); isSaving = false; return }
+      dayOverrides.set(restored)
+      localStorage.setItem('whl_day_overrides', JSON.stringify(restored))
+    }
+
     if (inserted_ids.length) {
       const { error } = await sb.from('work_logs').delete().in('id', inserted_ids)
       if (error) { showToast('Revert failed: ' + error.message, 'error'); isSaving = false; return }
@@ -1138,7 +1150,10 @@
       if (error) { showToast('Revert failed: ' + error.message, 'error'); isSaving = false; return }
     }
     if (deleted_logs.length) {
-      const { error } = await sb.from('work_logs').insert(deleted_logs)
+      // Upsert rather than insert, so reverting an entry whose deletes never
+      // went through (an HR import that failed halfway) doesn't trip over rows
+      // that are still there.
+      const { error } = await sb.from('work_logs').upsert(deleted_logs)
       if (error) { showToast('Revert failed: ' + error.message, 'error'); isSaving = false; return }
     }
 
@@ -1148,13 +1163,14 @@
     let newLogs = $logs.filter(l => !inserted_ids.includes(l.id))
     for (const u of updated)
       newLogs = newLogs.map(l => l.id === u.id ? { ...l, timestamp: u.old_timestamp, date_key: u.old_date_key } : l)
-    newLogs = [...newLogs, ...deleted_logs]
+    const restoredIds = new Set(deleted_logs.map(l => l.id))
+    newLogs = [...newLogs.filter(l => !restoredIds.has(l.id)), ...deleted_logs]
     logs.set(newLogs)
 
     monthHistory = monthHistory.slice(0, -1)
     if (viewingEntryIdx !== null && viewingEntryIdx > monthHistory.length) viewingEntryIdx = null
     isSaving = false
-    showToast('Rebalancing reverted', 'success')
+    showToast(entry.summary.kind === 'hr_import' ? 'HR import reverted' : 'Rebalancing reverted', 'success')
   }
 
   async function applySuggestion() {
@@ -1554,7 +1570,7 @@
             {#each monthHistory as entry, i}
               <div class="rebal-history-row {i === monthHistory.length - 1 ? 'rebal-history-row--latest' : ''}">
                 <div class="rebal-history-meta">
-                  <span class="rebal-history-label">Rebalance {i + 1}</span>
+                  <span class="rebal-history-label">{entry.summary.kind === 'hr_import' ? `HR import (${i + 1})` : `Rebalance ${i + 1}`}</span>
                   <span class="rebal-history-ts">{new Date(entry.applied_at).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</span>
                   <span class="rebal-history-summary">
                     {[entry.summary.updates && `${entry.summary.updates}e`, entry.summary.inserts && `${entry.summary.inserts}a`, entry.summary.deletes && `${entry.summary.deletes}d`].filter(Boolean).join(' ')}

@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>HR import — dev harness</title>
+  </head>
+  <body>
+    <!-- Dev-only page: see hr-import-harness.js. Not part of the production build. -->
+    <div style="max-width: 620px; margin: 0 auto; padding: 1rem;">
+      <p class="info-text" style="margin-bottom: 0.75rem;">
+        <strong>Dev harness</strong> — fake logs and an in-memory database; nothing here touches Supabase.
+      </p>
+      <button id="load-sample" class="btn btn-secondary" style="margin-bottom: 1rem;">Load the sample HR sheet</button>
+      <div id="import"></div>
+    </div>
+    <div id="logs"></div>
+    <div id="overlays"></div>
+    <script type="module" src="./hr-import-harness.js"></script>
+  </body>
+</html>

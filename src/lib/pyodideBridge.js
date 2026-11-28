@@ -110,3 +110,10 @@ export async function parseXlsHeader(xlsBytes) {
   const resultJson = await callWorker('parseHeader', [xlsBytes])
   return JSON.parse(resultJson)
 }
+
+/** Per-day entry/exit times from a company .xls — see report_core.parse_office_hours
+ * for the shape. Feeds the HR office-hours import (src/lib/hrImport.js). */
+export async function parseXlsOfficeHours(xlsBytes) {
+  const resultJson = await callWorker('parseOfficeHours', [xlsBytes])
+  return JSON.parse(resultJson)
+}

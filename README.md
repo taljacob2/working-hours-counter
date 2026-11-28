@@ -11,6 +11,7 @@ A personal work-hours tracking app built with **Svelte + Supabase**, deployed to
 - **Calendar view** — per-day summaries with color-coded OT borders
 - **Editable logs** — edit timestamp, platform, action, and note; or delete
 - **CSV export** — filter by month and download
+- **HR office-hours import** — upload the company's monthly `.xls` (Settings → Excel Reports) and its clock-in/out times replace the app's office logs for that month, and its vacation days become off days; home sessions that collide with those hours or the commute gap are moved (keeping their length) rather than cut, every change is previewed first, and the import can be reverted from that month's Rebalance history
 - **Dark / light mode** — auto-detected, manually toggleable
 - **Supabase backend** — data persists across devices and browser restarts
 
@@ -201,6 +202,23 @@ src/
 ├── main.js
 └── app.css
 ```
+
+---
+
+## Development
+
+### Tests
+
+```bash
+npm test          # HR import rules (tests/hrImport.test.mjs) — Node's built-in runner, no extra dependencies
+npm run test:py   # reading HR's sheet (tests/test_parse_office_hours.py) — needs `pip install -r requirements.txt`
+```
+
+Real HR files hold personal attendance data and are git-ignored, so the tests use a synthetic sheet built by [`tests/hr_sample.py`](./tests/hr_sample.py). Running that file rewrites `tests/fixtures/hr_sample.xls`, the copy the dev harness loads.
+
+### Trying the HR import without an account
+
+`npm run dev`, then open http://localhost:5173/working-hours-counter/dev/hr-import.html. That page ([`dev/hr-import-harness.js`](./dev/hr-import-harness.js)) mounts the real import card and Logs screen over fake logs and an in-memory stand-in for Supabase, so preview → apply → revert can be exercised without touching real data. It isn't referenced by `index.html`, so it never ships in the production build.
 
 ---
 

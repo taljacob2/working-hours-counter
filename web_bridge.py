@@ -3,7 +3,8 @@ web_bridge.py — in-browser entry points for the Excel merge/generate/parse
 features, called from src/lib/pyodideBridge.js via Pyodide. Mirrors what
 merge_hours.py / generate_hours.py / parse_header.py's main() functions do,
 minus argv/file-path/sys.exit — everything here operates on in-memory
-bytes/JSON strings and raises on error so JS can catch it. All business
+bytes/JSON strings and raises on error so JS can catch it (run_parse_office_hours
+has no CLI counterpart; it only feeds the in-app HR import). All business
 logic still lives in report_core.py; nothing here is new logic.
 """
 
@@ -153,3 +154,12 @@ def run_parse_header(xls_bytes):
     rb = xlrd.open_workbook(file_contents=bytes(xls_bytes), formatting_info=True, ignore_workbook_corruption=True)
     sheet = rb.sheet_by_index(0)
     return json.dumps(core.parse_header(sheet))
+
+
+def run_parse_office_hours(xls_bytes):
+    """Reads a company .xls's per-day entry/exit times for the HR office-hours
+    import (src/lib/hrImport.js). Read-only; returns a JSON string, like
+    run_parse_header()."""
+    rb = xlrd.open_workbook(file_contents=bytes(xls_bytes), formatting_info=True, ignore_workbook_corruption=True)
+    sheet = rb.sheet_by_index(0)
+    return json.dumps(core.parse_office_hours(rb, sheet))
