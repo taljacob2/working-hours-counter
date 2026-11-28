@@ -210,7 +210,7 @@ src/
 ### Tests
 
 ```bash
-npm test          # HR import rules (tests/hrImport.test.mjs) — Node's built-in runner, no extra dependencies
+npm test          # HR import rules and what loads at sign-in (tests/*.test.mjs) — Node's built-in runner, no extra dependencies
 npm run test:py   # reading HR's sheet (tests/test_parse_office_hours.py) — needs `pip install -r requirements.txt`
 ```
 
@@ -221,6 +221,10 @@ Real HR files hold personal attendance data and are git-ignored, so the tests us
 ### Trying the HR import without an account
 
 `npm run dev`, then open http://localhost:5173/working-hours-counter/dev/hr-import.html. That page ([`dev/hr-import-harness.js`](./dev/hr-import-harness.js)) mounts the real import card and Logs screen over fake logs and an in-memory stand-in for Supabase, so preview → apply → revert can be exercised without touching real data. It isn't referenced by `index.html`, so it never ships in the production build.
+
+### Trying the whole app without an account
+
+`npm run dev`, then open http://localhost:5173/working-hours-counter/dev/app.html. That page ([`dev/app-harness.js`](./dev/app-harness.js)) runs the real app, sign-in screen included, over a fake account: [`dev/fake-supabase.js`](./dev/fake-supabase.js) answers every request the Supabase client makes from tables kept in the browser tab, and refuses any request to another host, so nothing reaches a real project even when `.env` names one. Any email and password sign in. The account comes with a month of logs and a value for every setting that differs from the default, which makes a setting that failed to load easy to spot; `__settings()` in the console lists them. A reload keeps the session and what was saved, and the Reset button starts over. Like the page above, it never ships in the production build.
 
 ---
 

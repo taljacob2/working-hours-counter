@@ -54,6 +54,27 @@ and why.
   into one. Why: the day's net time pairs resume and pause logs across both platforms in time order, so two logs at
   the same instant make the total depend on which one happens to sort first.
 
+### Loading an account's data (`src/lib/loadAll.js`)
+
+- **One loader, for both ways into the app (2026-11-28).** The owner asked for the fix, "fix the sign-in settings bug
+  too"; its shape is Claude's choice. The app had two copies of the code that loads an account, one in `App.svelte`
+  for a session found when the page opens and one in the sign-in screen, and the second had fallen behind until it
+  read three settings out of twenty-nine. Now `loadAll` is the only loader. What each setting becomes is decided by
+  `resolveSettings` in `src/lib/settingsLoad.js`, which reads only what it is handed so that the tests can run it;
+  it returns one value per settings store, and a test fails when a store is added that it does not load. The sign-in
+  screen no longer loads anything itself: `App.svelte` hands it a function that loads, opens the app and schedules
+  the reminders, so those steps exist once. Before this, the office geofence did not start after an email sign-in
+  (watched), and by the code the reminders were not scheduled either. Not chosen: adding the missing settings to the
+  sign-in screen's copy, because a second copy is how it fell behind.
+- **Each setting still comes from the account, then this device, then its default (2026-11-28).** Kept as it was; the
+  move changed one thing on purpose. When neither the account nor the device has an office location, the list is
+  now set to empty, where the old code left the store untouched. On a fresh page that is the same; it differs only
+  after signing out and in again without a reload, where a list loaded for the previous account could stay.
+- **A failed load is handled as before (2026-11-28).** Not a decision, a limit of this round, and Claude's choice. At
+  sign-in, logs that cannot be read keep the user on the sign-in screen with the reason. With a session found when
+  the page opens, the app opens anyway on default settings. That second case can write defaults over stored values
+  and is the first item of the roadmap's Next list.
+
 ### Tests and working conventions
 
 - **Tests use what the project already has (2026-11-27).** `npm test` uses Node's built-in test runner and
@@ -71,6 +92,15 @@ and why.
   merge. The job passes no Supabase or VAPID values, which is Claude's choice: the build only inlines them and
   compiles the same without them, so the check needs no secrets and also works for a pull request from a fork. The
   deploy workflow builds again with the real values.
+- **A dev page runs the whole app over a fake account (2026-11-28).** Claude's choice, following the owner's earlier
+  word that tools which help belong in the repository. The sign-in bug lived on the path from the sign-in screen to
+  a loaded app, which no test and no existing dev page ran, and the working rules forbid trying things on the owner's
+  real data unasked. `dev/app.html` runs the real `App.svelte` with the real Supabase client;
+  `dev/fake-supabase.js` answers the client's requests in the browser tab and refuses every request to another host,
+  so nothing reaches a real project even when `.env` names one. It keeps its own copy of the browser's storage, so
+  its fake session never mixes with the real app's on the same address, and it reports the location as unavailable,
+  so a fake account never asks for the real one. Not chosen: replacing the client object, as the HR import's page
+  does, because then the sign-in screen and the session handling would not be the real ones.
 - **Finished work goes through a branch and a pull request (2026-11-28).** The owner's choice, asked when the working
   rules were set up. Nothing is pushed straight to `master`; `.claude/skills/push/SKILL.md` is the procedure.
 - **The commit gate ignores characters outside ASCII (2026-11-28).** Claude's choice. The code holds Hebrew text and

@@ -23,7 +23,7 @@ concurrency:
 
 jobs:
   import-rules:
-    name: HR import rules (npm test)
+    name: App rules (npm test)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository

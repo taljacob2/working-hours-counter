@@ -17,7 +17,8 @@ npm run test:py
 
 `npm run build` takes about ten seconds, rewrites `dist/` and `public/py/` (both git-ignored), and prints a few dozen
 Svelte accessibility warnings that were already there; only a non-zero exit code is a failure. `npm test` runs the HR
-import rules with Node's built-in runner and needs nothing installed. `npm run test:py` runs the HR sheet parser tests
+import rules and the settings loader's tests with Node's built-in runner and needs nothing installed, so a test there
+imports only plain modules, never one that needs a package. `npm run test:py` runs the HR sheet parser tests
 and needs Python with `pip install -r requirements.txt`; on a machine without that, say so in the reply instead of
 skipping it silently. All three commands also run on every pull request (`.github/workflows/tests.yml`), the build
 there without the Supabase values; run them here first all the same, because a failed check on the pull request costs
@@ -36,8 +37,14 @@ budget together, a `SKILL.md` has 500 lines or more, or an instruction file name
 ## 3. What tests cannot show
 
 A change to a screen or a component needs a look at the running app, because the tests cover the rules and not the
-interface. For the HR import, `npm run dev` and open `/working-hours-counter/dev/hr-import.html`: it runs the real
-import card and Logs screen over fake logs and an in-memory database, so preview, apply and revert can be tried without
-an account. Every other screen needs a signed-in session against a Supabase project; never test against the owner's
-real data without being asked to. Anything that depends on the phone, such as the office geofence or local
-notifications, can only be checked in the Android build.
+interface. Two dev pages make that possible without an account; start them with `npm run dev`.
+
+- `/working-hours-counter/dev/app.html` runs the whole app, sign-in screen included, over a fake account whose
+  requests are answered in the browser tab. Any email and password sign in, every setting has a value that differs
+  from its default, and `__settings()` in the console lists what was loaded. Use it for any screen and for the path
+  from signing in to a loaded app.
+- `/working-hours-counter/dev/hr-import.html` runs only the HR import card and the Logs screen, over logs built for
+  the import's cases, so preview, apply and revert can be tried against known days.
+
+Never test against the owner's real data without being asked to. Anything that depends on the phone, such as the
+office geofence in the background or local notifications, can only be checked in the Android build.
