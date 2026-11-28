@@ -306,6 +306,14 @@ def float_to_time_str(frac):
     return f"{h:02d}:{m:02d}"
 
 
+def interval_length(ent, ex):
+    """The length of a stay from `ent` to `ex`, both fractions of a day. An exit
+    earlier than the entry falls on the next day: a session counts toward the day
+    it started, so a stay from 23:00 to 01:00 on one row is two hours, not minus
+    twenty-two. The same holds for a night shift in HR's own rows."""
+    return ex - ent if ex >= ent else ex + 1.0 - ent
+
+
 def is_placeholder_time(val):
     """True for a template default like '*08:00' — the standard nominal shift the
     company's sheet writes into a חופש day's slot, not a real confirmed time. It
@@ -844,7 +852,7 @@ def process_day(backend, r, date_str, day_name, day_overrides, day_overrides_pro
     for log in candidates[placed_count:]:
         ov_start = time_str_to_float(log["start"])
         ov_end   = time_str_to_float(log["end"])
-        ov_dur   = ov_end - ov_start
+        ov_dur   = interval_length(ov_start, ov_end)
         if ov_dur <= 0 or not self_filled_source:
             continue
 
@@ -865,7 +873,7 @@ def process_day(backend, r, date_str, day_name, day_overrides, day_overrides_pro
         write_slot(best_p, float_to_time_str(new_ent), float_to_time_str(new_ex), self_filled_source[best_p])
 
     xls_intervals = list(occupied.values())
-    net_total = sum(ex - ent for ent, ex in xls_intervals)
+    net_total = sum(interval_length(ent, ex) for ent, ex in xls_intervals)
     is_standard_weekday = not is_off_day(day_name)
 
     if net_total <= 0:

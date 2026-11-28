@@ -208,24 +208,94 @@ test('moved time never lands in the future', () => {
 })
 
 test('when no single gap is big enough the session is split, without stranding a sliver', () => {
-  // Office 02:00-22:30 leaves 00:00-01:15 (75 min) and 23:15-23:59 (44 min) free.
+  // Office 02:00-22:30 leaves 00:00-01:15 (75 min) free, and 23:15 up to the
+  // next day's first log at 00:10, less a minute (54 min).
   const parsed = sheet({ '2026-07-15': ['02:00-22:30'] })
-  const fits = planHrImport({ ...BASE, parsed, logs: session('2026-07-15', '00:20:00', '01:55:00', 'home') })
+  const nextDay = session('2026-07-16', '00:10:00', '00:40:00', 'home')
+  const fits = planHrImport({ ...BASE, parsed, logs: [...session('2026-07-15', '00:20:00', '01:55:00', 'home'), ...nextDay] })
   assert.equal(home(fits.resultLogs, '2026-07-15'), '00:00-01:15 23:15-23:35')
   assert.deepEqual([day(fits, '2026-07-15').home[0].kind, day(fits, '2026-07-15').home[0].lostMs], ['split', 0])
 
   // 85 min: filling the first gap would leave 10 min, too short to stand alone — so it gives up 5.
-  const sliver = planHrImport({ ...BASE, parsed, logs: session('2026-07-15', '00:20:00', '01:45:00', 'home') })
+  const sliver = planHrImport({ ...BASE, parsed, logs: [...session('2026-07-15', '00:20:00', '01:45:00', 'home'), ...nextDay] })
   assert.equal(home(sliver.resultLogs, '2026-07-15'), '00:05-01:15 23:15-23:30')
   assert.equal(day(sliver, '2026-07-15').home[0].lostMs, 0)
+})
+
+// ── Sessions that cross midnight ──────────────────────────────────────────
+// A session counts toward the day it started (src/lib/sessionDay.js).
+
+test('a session moved late in the evening runs past midnight, staying filed under its own day', () => {
+  // The same day as above with nothing on the next day: the evening gap now holds all 95 minutes.
+  const p = planHrImport({ ...BASE, parsed: sheet({ '2026-07-15': ['02:00-22:30'] }), logs: session('2026-07-15', '00:20:00', '01:55:00', 'home') })
+  assert.equal(home(p.resultLogs, '2026-07-15'), '23:15-00:50')
+  assert.equal(home(p.resultLogs, '2026-07-16'), '', 'its pause stays filed under the day it started')
+  const h = day(p, '2026-07-15').home[0]
+  assert.deepEqual([h.kind, h.to], ['moved', [{ start: '23:15', end: '00:50', endsNextDay: true }]])
+})
+
+test('moved time never starts after midnight', () => {
+  // HR 05:00-23:30 with its commute gap leaves room after 00:15 on the next day, but a
+  // session may only end there, not start, so it goes before the office stay instead.
+  const p = planHrImport({ ...BASE, parsed: sheet({ '2026-07-15': ['05:00-23:30'] }), logs: session('2026-07-15', '22:00:00', '23:00:00', 'home') })
+  assert.equal(home(p.resultLogs, '2026-07-15'), '03:15-04:15')
+  const startsAfterMidnight = p.resultLogs.some(l => l.date_key === '2026-07-15' && l.action === 'resume' && new Date(l.timestamp) >= new Date('2026-07-16T00:00:00'))
+  assert.equal(startsAfterMidnight, false)
+})
+
+test('a session the app once filed under two days is filed under the day it started again', () => {
+  const logs = [log('2026-07-15', '23:10:00', 'home', 'resume'), log('2026-07-16', '00:40:00', 'home', 'pause')]
+  const p = planHrImport({ ...BASE, parsed: sheet({}), logs })
+  assert.deepEqual(p.rejoined.map(r => [r.date, r.platform, r.start, r.end, r.endsOn]), [['2026-07-15', 'home', '23:10', '00:40', '2026-07-16']])
+  assert.equal(home(p.resultLogs, '2026-07-15'), '23:10-00:40')
+  // The update names the app's own row, so the journal records the day it was filed under before.
+  const u = p.updates.find(x => x.log.id === logs[1].id)
+  assert.deepEqual([u.log.date_key, u.newDateKey, u.newTs], ['2026-07-16', '2026-07-15', logs[1].timestamp])
+  assert.ok(p.hasChanges)
+})
+
+test('a session filed under two days that is longer than the daily maximum is left for a hand fix', () => {
+  const logs = [log('2026-07-15', '09:00:00', 'home', 'resume'), log('2026-07-16', '00:40:00', 'home', 'pause')]
+  const p = planHrImport({ ...BASE, parsed: sheet({}), logs, maximumDailyHours: 12 })
+  assert.equal(p.rejoined.length, 0)
+  assert.deepEqual(p.leftSplit.map(r => [r.date, r.start, r.end]), [['2026-07-15', '09:00', '00:40']])
+  assert.equal(p.updates.length, 0)
+})
+
+test('a rejoined session that collides with HR\'s office hours is moved like any other, its pause refiled too', () => {
+  const logs = [log('2026-07-15', '23:00:00', 'home', 'resume'), log('2026-07-16', '01:00:00', 'home', 'pause')]
+  const p = planHrImport({ ...BASE, parsed: sheet({ '2026-07-15': ['18:00-23:30'] }), logs })
+  assert.equal(home(p.resultLogs, '2026-07-15'), '15:15-17:15')
+  const u = p.updates.find(x => x.log.id === logs[1].id)
+  assert.deepEqual([u.log.date_key, u.newDateKey], ['2026-07-16', '2026-07-15'])
+  assert.equal(p.updates.filter(x => x.log.id === logs[1].id).length, 1, 'one update per row')
+})
+
+test('time the previous day\'s session runs into after midnight is taken', () => {
+  // 07-15's session runs to 01:30 on 07-16. On 07-16, HR 01:45-12:00 and its
+  // commute gap leave 00:00-01:00 free but for that session, so 07-16's own
+  // colliding session goes after the office stay instead.
+  const logs = [...session('2026-07-15', '23:00:00', '01:30:00', 'home'), ...session('2026-07-16', '00:40:00', '01:10:00', 'home')]
+  logs[1].timestamp = new Date('2026-07-16T01:30:00').toISOString()  // filed under 07-15, ends on 07-16
+  const p = planHrImport({ ...BASE, parsed: sheet({ '2026-07-16': ['01:45-12:00'] }), logs })
+  assert.equal(home(p.resultLogs, '2026-07-16'), '12:45-13:15')
+})
+
+test('a day whose session started that day and still runs past midnight is left until it ends', () => {
+  const logs = [log('2026-07-15', '23:00:00', 'home', 'resume')]
+  const p = planHrImport({ ...BASE, parsed: sheet({ '2026-07-15': ['09:00-17:00'] }), logs, now: new Date('2026-07-16T00:30:00') })
+  const d = day(p, '2026-07-15')
+  assert.deepEqual([d.office, d.note], ['skipped', 'A session started this day is still running'])
 })
 
 // ── Home sessions: the two cases where time is cut ────────────────────────
 
 test('home time inside HR\'s office hours is moved with the rest by default', () => {
-  // The owner chose this default on 2026-11-28 (docs/design.md).
-  assert.equal(home(plan.resultLogs, '2026-07-05'), '00:00-08:15 17:45-19:30')
-  assert.equal(day(plan, '2026-07-05').home[0].kind, 'split')
+  // The owner chose this default on 2026-11-28 (docs/design.md). The whole ten
+  // hours fit in one piece after the office stay, running past midnight to 03:45
+  // (the next day's first log is at 09:00), and one piece wins over a split.
+  assert.equal(home(plan.resultLogs, '2026-07-05'), '17:45-03:45')
+  assert.equal(day(plan, '2026-07-05').home[0].kind, 'moved')
   assert.equal(home(plan.resultLogs, '2026-07-07'), '07:15-08:15')
   assert.equal(plan.stats.lostHomeMs, 0)
   assert.equal(plan.stats.overlapHomeMs / MIN, 540, 'still reported, so the preview can say so and offer to cut it')
@@ -485,6 +555,21 @@ for (const [what, failOn] of [['the delete', 'work_logs.delete'], ['an update', 
     assert.equal(sb.db.rebalance_history.length, 0)
   })
 }
+
+test('a session filed under one day again is written, rolled back and reverted with its date_key', async () => {
+  const split = [log('2026-07-15', '23:10:00', 'home', 'resume'), log('2026-07-16', '00:40:00', 'home', 'pause')]
+  const p = planHrImport({ ...BASE, parsed: sheet({}), logs: split })
+
+  const sb = fakeSb(split)
+  await applyHrImport(sb, p, OT)
+  assert.equal(sb.db.work_logs.find(l => l.id === split[1].id).date_key, '2026-07-15')
+  assert.equal(exact(revert(sb).logs), exact(split))
+
+  const failing = fakeSb(split, { failOn: 'work_logs.delete', failTimes: 1 })
+  const withDelete = { ...p, deletes: [{ id: 'nothing' }] }
+  await assert.rejects(applyHrImport(failing, withDelete, OT), err => err.rolledBack === true)
+  assert.equal(exact(failing.db.work_logs), exact(split), 'the rollback puts the pause back under the next day')
+})
 
 test('if even the rollback fails, the journal entry is kept and Revert restores everything from it', async () => {
   // Deletes keep failing, so the rollback — which deletes the inserted rows — fails too.

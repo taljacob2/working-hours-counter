@@ -4,7 +4,8 @@
   import { initSupabase, getSupabase } from './lib/supabase.js'
   import { loadAll } from './lib/loadAll.js'
   import { GeoFenceWatcher } from './lib/geoFence.js'
-  import { dateKey } from './lib/timeUtils.js'
+  import { dateKey, byTs } from './lib/timeUtils.js'
+  import { previousDayKey, pressDateKey } from './lib/sessionDay.js'
   import { rescheduleAll, cancelTodayReminders, scheduleTargetReached, cancelTargetReached, requestNotificationPermission } from './lib/notifications.js'
 
   import Spinner     from './components/Spinner.svelte'
@@ -127,11 +128,14 @@
 
   async function pressOffice(action, crossedAt = new Date()) {
     const sb = getSupabase()
-    const dk = dateKey(crossedAt)
-    const { data: dayLogs } = await sb.from('work_logs')
-      .select('*').eq('date_key', dk).eq('platform', 'office')
-      .order('timestamp', { ascending: false }).limit(1)
-    const last = dayLogs?.[0]
+    // Leaving the office after midnight ends yesterday's office session, which
+    // is filed under yesterday (src/lib/sessionDay.js). Nothing is asked here,
+    // however long it ran: the geofence saw when the office was left.
+    const today = dateKey(crossedAt)
+    const { data: recent } = await sb.from('work_logs')
+      .select('*').eq('platform', 'office').in('date_key', [previousDayKey(today), today])
+    const dk = pressDateKey(recent || [], 'office', action, crossedAt)
+    const last = (recent || []).filter(l => l.date_key === dk).sort(byTs).at(-1)
     if (last?.action === action) return  // already in this state — idempotent
     const entry = {
       id: crypto.randomUUID(),

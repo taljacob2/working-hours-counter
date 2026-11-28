@@ -1,9 +1,10 @@
 <script>
   import { onDestroy } from 'svelte'
-  import { logs, requiredHours, minimumDailyHours, use24HourFormat, offDays, dayOverrides, showToast } from '../stores/appStore.js'
+  import { logs, requiredHours, minimumDailyHours, maximumDailyHours, use24HourFormat, offDays, dayOverrides, showToast } from '../stores/appStore.js'
   import { getSupabase } from '../lib/supabase.js'
   import { computeNetMs, fmtDuration, dateKey, byTs,
            loggedDaysInMonth, monthBounds, monthCumulativeOtMs, isOffDay } from '../lib/timeUtils.js'
+  import { carriedSession, pressDateKey, runsPastMaximum, endTimeProblem } from '../lib/sessionDay.js'
 
   // ── Live clock ────────────────────────────────────────────────
   let now = new Date()
@@ -84,38 +85,87 @@
   $: showOtTick  = otLeaveByDisplay !== null && otTickPct < 99.5
 
   // ── Platform state ───────────────────────────────────────────
-  function platformState(platform, todayLogsArray) {
+  // A session started yesterday and still open after midnight is running, but
+  // it counts toward yesterday, the day it started (src/lib/sessionDay.js), so
+  // today's figures leave it out.
+  $: carried = { office: carriedSession($logs, 'office', now), home: carriedSession($logs, 'home', now) }
+
+  function platformState(platform, todayLogsArray, carriedResume) {
+    if (carriedResume) return 'live'
     const pl = todayLogsArray.filter(l => l.platform === platform)
     if (!pl.length) return 'idle'
     return pl[pl.length - 1].action === 'resume' ? 'live' : 'paused'
   }
   function platformNetMs(platform, todayLogsArray, currentTime) {
     const pl = todayLogsArray.filter(l => l.platform === platform).sort(byTs)
-    return computeNetMs(pl, platformState(platform, todayLogsArray) === 'live' ? currentTime : null)
+    return computeNetMs(pl, platformState(platform, todayLogsArray, null) === 'live' ? currentTime : null)
+  }
+
+  const clock = ts => new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: !$use24HourFormat })
+  const pad = n => String(n).padStart(2, '0')
+  // The value a datetime-local input shows for a moment, in local time.
+  const inputValue = ts => {
+    const d = new Date(ts)
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
+  }
+
+  // ── Asking when a session from yesterday ended ──────────────
+  // Pausing a session carried over from yesterday that has run longer than the
+  // daily maximum asks for its real end first: it was probably left running by
+  // mistake, and closing it now would credit yesterday with every hour since.
+  let askEnd = null        // { platform, resume, value } while the question is open
+  let askEndError = ''
+
+  async function saveAskedEnd() {
+    const end = new Date(askEnd.value)
+    askEndError = endTimeProblem(askEnd.resume, end, new Date()) || ''
+    if (askEndError) return
+    const { platform, resume } = askEnd
+    if (await saveLog(platform, 'pause', end, resume.date_key)) askEnd = null
   }
 
   // ── Button press handler ─────────────────────────────────────
   async function press(platform, action) {
+    const at = new Date()
+    const open = carriedSession($logs, platform, at)
+    if (open && action === 'resume') {
+      showToast(`${platform} has been running since yesterday — duplicate ignored`, 'info')
+      return
+    }
+    if (open && runsPastMaximum(open, at, $maximumDailyHours)) {
+      askEnd = { platform, resume: open, value: inputValue(open.timestamp) }
+      askEndError = ''
+      return
+    }
+    // A pause that ends yesterday's session is filed under yesterday.
+    const dk = pressDateKey($logs, platform, action, at)
     // Idempotency check
-    const last = todayLogs.filter(l => l.platform === platform).at(-1)
+    const last = $logs.filter(l => l.platform === platform && l.date_key === dk).sort(byTs).at(-1)
     if (last && last.action === action) {
       showToast(`${platform} already ${action}d — duplicate ignored`, 'info')
       return
     }
+    await saveLog(platform, action, at, dk)
+  }
+
+  // Saves one press at `at`, filed under `dk`. Returns true once it is saved.
+  async function saveLog(platform, action, at, dk) {
     const entry = {
       id: crypto.randomUUID(),
       platform,
       action,
-      timestamp: new Date().toISOString(),
-      date_key: todayKey,
+      timestamp: at.toISOString(),
+      date_key: dk,
       created_at: new Date().toISOString(),
       note: '',
     }
     const sb = getSupabase()
     const { error } = await sb.from('work_logs').insert(entry)
-    if (error) { showToast('Save failed: ' + error.message, 'error'); return }
+    if (error) { showToast('Save failed: ' + error.message, 'error'); return false }
     logs.update(l => [...l, entry])
-    showToast(`${platform === 'office' ? '🏢' : '🏠'} ${platform} ${action}d`, 'success')
+    const counted = dk === dateKey(new Date()) ? '' : ', counted toward yesterday'
+    showToast(`${platform === 'office' ? '🏢' : '🏠'} ${platform} ${action}d${counted}`, 'success')
+    return true
   }
 </script>
 
@@ -205,7 +255,7 @@
   <section class="section">
     <div class="platforms">
       {#each ['office', 'home'] as platform}
-        {@const state = platformState(platform, todayLogs)}
+        {@const state = platformState(platform, todayLogs, carried[platform])}
         {@const netMs = platformNetMs(platform, todayLogs, now)}
         <div class="platform-card platform--{platform}">
           <div class="platform-header">
@@ -216,6 +266,24 @@
             </span>
           </div>
           <div class="platform-net tabnum">{fmtDuration(netMs)}</div>
+          {#if carried[platform]}
+            <p class="carried-note">
+              Running since yesterday at {clock(carried[platform].timestamp)}, {fmtDuration(now - new Date(carried[platform].timestamp))} so far. It counts toward yesterday, the day it started.
+            </p>
+          {/if}
+          {#if askEnd?.platform === platform}
+            <form class="ask-end" on:submit|preventDefault={saveAskedEnd}>
+              <p>
+                This session started yesterday at {clock(askEnd.resume.timestamp)} and has run longer than your {$maximumDailyHours}h daily maximum, so it may have been left running by mistake. When did it end?
+              </p>
+              <input type="datetime-local" bind:value={askEnd.value} min={inputValue(askEnd.resume.timestamp)} max={inputValue(now)} required />
+              {#if askEndError}<p class="ask-end-error">⚠️ {askEndError}</p>{/if}
+              <div class="ask-end-btns">
+                <button type="submit" class="btn btn-primary">Save the end</button>
+                <button type="button" class="btn btn-secondary" on:click={() => { askEnd = null }}>Cancel</button>
+              </div>
+            </form>
+          {/if}
           <div class="platform-btns">
             <button
               class="action-btn resume-btn"
@@ -301,6 +369,15 @@
   .pause-btn:hover:not(:disabled) { background: var(--color-ot-neg-subtle); color: var(--color-ot-neg); border-color: var(--color-ot-neg); }
   .pause-btn:disabled { opacity: 0.35; cursor: not-allowed; }
   .action-btn.active { box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 25%, transparent); }
+  .carried-note { font-size: 0.8125rem; color: var(--color-text-muted); }
+  .ask-end {
+    display: flex; flex-direction: column; gap: 0.5rem;
+    padding: 0.75rem; border-radius: var(--radius-sm);
+    background: var(--color-surface-2); border: 1px solid var(--color-border);
+    font-size: 0.875rem;
+  }
+  .ask-end-error { color: var(--color-ot-neg); }
+  .ask-end-btns { display: flex; gap: 0.5rem; flex-wrap: wrap; }
 
   /* Leave by card */
   .leave-done .metric-value { color: var(--color-ot-pos); }

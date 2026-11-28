@@ -16,8 +16,24 @@
 //
 // From the browser console, besides what fake-supabase.js offers:
 //   __settings()    the current value of every settings store
+//
+// To watch what happens around midnight, add ?now=2026-11-28T00:30 to the
+// address: the page runs as if it were that moment, and the clock ticks on
+// from there. The account's logs are seeded relative to that day.
 
 import { installFakeSupabase } from './fake-supabase.js'
+
+// Before anything reads the clock: every `new Date()` and `Date.now()` on the
+// page, the app's included, is shifted to the moment ?now= names.
+const shiftTo = new URLSearchParams(window.location.search).get('now')
+if (shiftTo && !Number.isNaN(new Date(shiftTo).getTime())) {
+  const RealDate = Date
+  const offset = new RealDate(shiftTo).getTime() - RealDate.now()
+  window.Date = class ShiftedDate extends RealDate {
+    constructor(...args) { super(...(args.length ? args : [RealDate.now() + offset])) }
+    static now() { return RealDate.now() + offset }
+  }
+}
 
 const pad = n => String(n).padStart(2, '0')
 const dayKey = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
