@@ -1,7 +1,8 @@
-name: Tests
+name: Tests and build
 
 on:
-  # Every pull request, so a broken rule shows up as a failed check before the merge
+  # Every pull request, so a broken rule or a broken build shows up as a failed
+  # check before the merge
   pull_request:
 
   # And master itself, so its state stays visible after a merge
@@ -64,3 +65,26 @@ jobs:
       # command stays the one package.json defines.
       - name: Run the tests
         run: npm run test:py
+
+  build:
+    name: Production build (npm run build)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      # No Supabase or VAPID values are passed on purpose. The build only
+      # inlines them, so it compiles the same without them, and this way the
+      # check needs no secrets and also works for a pull request from a fork.
+      # The deploy workflow builds again with the real values.
+      - name: Build project
+        run: npm run build

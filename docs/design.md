@@ -64,8 +64,13 @@ and why.
 - **The tests run on every pull request, the parser on two Pythons (2026-11-28).** The owner asked for the workflow
   (`.github/workflows/tests.yml`). Running the sheet parser tests on Python 3.10 and 3.14 is Claude's choice: 3.10 is
   the Python the command-line scripts run with on the owner's machine, and 3.14 is the one Pyodide runs the same code
-  with in the browser, which is where the import actually happens. The build is not part of the workflow; that cut has
-  a slot in the roadmap.
+  with in the browser, which is where the import actually happens. The build was left out of the workflow at first;
+  the next entry changed that the same day.
+- **The workflow builds the app too, without secrets (2026-11-28).** The owner asked for it: "add the build check to
+  the workflow too". Without it, a change that breaks `npm run build` was found only when the deploy failed after the
+  merge. The job passes no Supabase or VAPID values, which is Claude's choice: the build only inlines them and
+  compiles the same without them, so the check needs no secrets and also works for a pull request from a fork. The
+  deploy workflow builds again with the real values.
 - **Finished work goes through a branch and a pull request (2026-11-28).** The owner's choice, asked when the working
   rules were set up. Nothing is pushed straight to `master`; `.claude/skills/push/SKILL.md` is the procedure.
 - **The commit gate ignores characters outside ASCII (2026-11-28).** Claude's choice. The code holds Hebrew text and
