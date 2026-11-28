@@ -1,7 +1,9 @@
 # Where a decision is written down
 
 A decision that lives only in a conversation, a commit message or a session's memory is lost to the next reader. These
-rules say where each kind goes, in the same round it is made.
+rules say where each kind goes, in the same round it is made. In this repository the design document is
+`docs/design.md`, the roadmap is `docs/roadmap.md`, and a note that arrives while a round is in progress is queued in
+`docs/notes-queue.md`, word for word with its date, and worked in order once the round is committed.
 
 - **A settled design question goes in the design document's decisions section.** When a discussion settles or narrows a
   real design question, add the entry without being asked: the decision and the reasoning behind it. Later readers need

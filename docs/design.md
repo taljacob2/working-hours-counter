@@ -1,0 +1,68 @@
+# Design notes
+
+This document holds the reasons behind the app's design choices. The README says how to set the app up and what it
+does; this says why it does it that way, so that a later reader does not have to argue a settled question again.
+"The owner" below is the person the app is built for; where a choice was made by Claude and not by the owner, the entry
+says so.
+
+## Decisions, and questions still open
+
+A settled design question gets an entry here in the same round it settles, without being asked: the decision and the
+reasoning behind it, so a later reader finds the why and not only the what. A question that is open stays here too,
+marked open, until it closes. An entry is never deleted; a reversed decision gets a new entry that says what changed
+and why.
+
+### The HR import (`src/lib/hrImport.js`)
+
+- **HR's sheet is the source of truth for office hours (2026-11-26).** On every day HR's monthly sheet lists clock
+  times, the import replaces the app's office logs with them; days that already match to the minute are left alone.
+  Why: the owner asked for it in these words, "the HR hours are the source of truth", and the app's own office logs
+  come from a geofence and from button presses that are minutes off the badge. Not chosen: keeping the app's times
+  where they differ only slightly, because any tolerance leaves two records that disagree.
+- **A home session that collides is moved, not cut (2026-11-27).** A home session that overlaps HR's office hours, or
+  falls inside the commute gap around them, keeps its full length and goes to the nearest free time of the same day.
+  It moves in one piece if any free gap can hold it, a session standing where it lands is pushed along, and it is
+  split only when no single gap is big enough. Why: the first version shortened such sessions, and the owner answered
+  "i would like it to be moved and not cut entirely", with cutting kept for "the absolute worst case". Not chosen:
+  keeping as much of the session in place as possible and moving only the overflow, because it leaves more fragments.
+- **Open: home time inside HR's office hours is cut by default (2026-11-27).** This default is Claude's choice and the
+  owner has not confirmed it. The part of a home session that lies inside the office stay itself is cut, and a
+  checkbox in the preview moves it instead. The reason for the default: HR already counts those hours as office
+  time, so moving them counts the same hours twice; in testing, a home session left running over an eight-hour office
+  day became a twenty-hour day when moved. It goes against the letter of cutting only in "the absolute worst case", so
+  it stays open until the owner says which default they want.
+- **Home time is otherwise cut only when the day is full (2026-11-27).** Apart from the entry above, a home session
+  loses time only when its calendar day has no free time left for it. Moved time never crosses midnight, because a
+  log belongs to the day in its `date_key`, and never lands in the future.
+- **HR's vacation days become off days; the app's own off days stay (2026-11-27).** A day HR marks as vacation gets
+  the app's per-date override `off`, even over an override of `work`. The owner asked for the sync: "you should sync
+  it to the app". That it runs one way only is Claude's choice: an off day set in the app is how a vacation reaches
+  HR in the first place, because the Excel merge writes it into HR's file, so removing it on import would undo the
+  owner's own request.
+- **Office logs HR has no record of are kept unless asked (2026-11-26).** Claude's choice. HR may simply not have
+  recorded a forgotten badge yet, and the Excel merge's backfill exists to report exactly those days. A checkbox
+  removes them. Days on or after the date the sheet was printed are never touched, because the sheet knows nothing
+  about them yet.
+- **The import records how to undo itself before it writes (2026-11-27).** Claude's choice. The browser client has no
+  transactions, so the import first saves an entry in `rebalance_history` that lists every change, then writes with
+  the deletes last. A failed write is rolled back; if the rollback fails too, the entry is still there and Revert on
+  the Logs screen restores everything from it. For this, Revert was changed to put rows back with an upsert, so that
+  it can be repeated. Not chosen: a table of its own for imports, because the existing history already has the shape
+  and the screen.
+- **A home log and an office log never share a timestamp (2026-11-26).** The import keeps home sessions at least a
+  minute away from office hours even when the commute gap is off or set to zero, and joins two HR stays that touch
+  into one. Why: the day's net time pairs resume and pause logs across both platforms in time order, so two logs at
+  the same instant make the total depend on which one happens to sort first.
+
+### Tests and working conventions
+
+- **Tests use what the project already has (2026-11-27).** `npm test` uses Node's built-in test runner and
+  `npm run test:py` uses Python's `unittest`, so no test dependency was added. The tests and the dev page live in
+  the repository because the owner asked why they were not added "to the repo if it helps you out". The sample sheet
+  they use is built by `tests/hr_sample.py`, because a real HR file holds personal attendance data and stays
+  git-ignored.
+- **Finished work goes through a branch and a pull request (2026-11-28).** The owner's choice, asked when the working
+  rules were set up. Nothing is pushed straight to `master`; `.claude/skills/push/SKILL.md` is the procedure.
+- **The commit gate ignores characters outside ASCII (2026-11-28).** Claude's choice. The code holds Hebrew text and
+  typographic characters throughout, and the default setting warned 99 times on one commit, which teaches a reader to
+  skip the gate's output. The gate still refuses tokens, control bytes, carriage returns and byte-order marks.
