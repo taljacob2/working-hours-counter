@@ -61,6 +61,11 @@ and why.
   the repository because the owner asked why they were not added "to the repo if it helps you out". The sample sheet
   they use is built by `tests/hr_sample.py`, because a real HR file holds personal attendance data and stays
   git-ignored.
+- **The tests run on every pull request, the parser on two Pythons (2026-11-28).** The owner asked for the workflow
+  (`.github/workflows/tests.yml`). Running the sheet parser tests on Python 3.10 and 3.14 is Claude's choice: 3.10 is
+  the Python the command-line scripts run with on the owner's machine, and 3.14 is the one Pyodide runs the same code
+  with in the browser, which is where the import actually happens. The build is not part of the workflow; that cut has
+  a slot in the roadmap.
 - **Finished work goes through a branch and a pull request (2026-11-28).** The owner's choice, asked when the working
   rules were set up. Nothing is pushed straight to `master`; `.claude/skills/push/SKILL.md` is the procedure.
 - **The commit gate ignores characters outside ASCII (2026-11-28).** Claude's choice. The code holds Hebrew text and

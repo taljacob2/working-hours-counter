@@ -214,6 +214,8 @@ npm test          # HR import rules (tests/hrImport.test.mjs) — Node's built-i
 npm run test:py   # reading HR's sheet (tests/test_parse_office_hours.py) — needs `pip install -r requirements.txt`
 ```
 
+Both suites also run on every pull request and on every push to `master` ([`.github/workflows/tests.yml`](./.github/workflows/tests.yml)); they need no secrets.
+
 Real HR files hold personal attendance data and are git-ignored, so the tests use a synthetic sheet built by [`tests/hr_sample.py`](./tests/hr_sample.py). Running that file rewrites `tests/fixtures/hr_sample.xls`, the copy the dev harness loads.
 
 ### Trying the HR import without an account

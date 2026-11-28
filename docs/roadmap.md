@@ -16,13 +16,15 @@ repeated here.
 - **Import of HR's monthly sheet (pull request 37).** HR's clock times replace the app's office logs, colliding home
   sessions are moved, and HR's vacation days become off days. It is built and its tests pass. Done means: the owner
   has imported a real HR sheet against their real data, checked the preview, applied it and reverted it, and the pull
-  request is merged. Until then it has only run against the in-memory stand-in on the dev page.
+  request is merged. Until then it has only run against the in-memory stand-in on the dev page. The same pull request
+  adds the workflow that runs both test suites on every pull request (`.github/workflows/tests.yml`), which was the
+  first item of the Next list for a few hours on 2026-11-28.
 
 ## Next, in this order
 
-1. **Run the tests on every pull request.** Added 2026-11-28 as a scope cut from the HR import round. `npm test` and
-   `npm run test:py` exist, but no workflow runs them, so a pull request shows no checks and a broken rule would be
-   found by hand or not at all. It needs one workflow with Node 22 and Python with `requirements.txt`.
+1. **Build on every pull request.** Added 2026-11-28 as a scope cut from the tests workflow, which runs the two test
+   suites and nothing else. A change that breaks `npm run build` is found only when the deploy workflow fails after the
+   merge to `master`. It needs one more job with `npm ci` and `npm run build`; the build reads no secrets.
 2. **Load every setting right after sign-in.** Found in passing on 2026-11-26 while reading the code, and not yet
    confirmed in the running app. `loadAll` in `src/screens/SignInScreen.svelte` reads three settings, while the one in
    `src/App.svelte` reads all of them, so after signing in the off days, the maximum hours, the office locations and

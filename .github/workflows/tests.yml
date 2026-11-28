@@ -1,0 +1,66 @@
+name: Tests
+
+on:
+  # Every pull request, so a broken rule shows up as a failed check before the merge
+  pull_request:
+
+  # And master itself, so its state stays visible after a merge
+  push:
+    branches:
+      - master
+
+  # Allow running this workflow manually from the Actions tab
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push to the same branch makes the older run pointless
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  import-rules:
+    name: HR import rules (npm test)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # The tests import plain modules from src/lib and use Node's built-in
+      # test runner, so there is nothing to install first.
+      - name: Run the tests
+        run: npm test
+
+  sheet-parser:
+    name: HR sheet parser (Python ${{ matrix.python }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # 3.10 is the Python the command-line scripts are run with on the
+        # owner's machine; 3.14 is the one Pyodide runs the same code with in
+        # the browser.
+        python: ['3.10', '3.14']
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      # npm is only the launcher here (the runner ships with Node), so the
+      # command stays the one package.json defines.
+      - name: Run the tests
+        run: npm run test:py

@@ -19,7 +19,8 @@ npm run test:py
 Svelte accessibility warnings that were already there; only a non-zero exit code is a failure. `npm test` runs the HR
 import rules with Node's built-in runner and needs nothing installed. `npm run test:py` runs the HR sheet parser tests
 and needs Python with `pip install -r requirements.txt`; on a machine without that, say so in the reply instead of
-skipping it silently.
+skipping it silently. The two test commands also run on every pull request (`.github/workflows/tests.yml`); the build
+does not, so it is checked here or not at all before a merge.
 
 ## 2. The instruction files
 
