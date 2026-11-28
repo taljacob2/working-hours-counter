@@ -19,9 +19,16 @@
 //     split across free gaps only when no single one is big enough. A session
 //     standing where a moved one lands is pushed along the same way.
 //   • Home time is cut only when it cannot be kept: when the day has no free
-//     time left for it, or — unless asked to move that too — for the part that
-//     lies inside HR's office hours themselves, which HR already counts as
-//     office time (moving it would count the same hours twice).
+//     time left for it, or — when asked to cut it rather than move it — for the
+//     part that lies inside HR's office hours themselves, which HR already
+//     counts as office time (moving it can count the same hours twice).
+//   • A session counts toward the day it started (src/lib/sessionDay.js), so a
+//     day's home time may run past midnight: a moved session starts on its own
+//     day, and may end the next day before anything the next day holds. A
+//     session the app once filed under two days (its resume on one day, its
+//     pause after midnight on the next) is filed under the day it started again,
+//     unless it is longer than the daily maximum and may have been left running
+//     by mistake; that one is listed and left for a fix by hand.
 //   • HR lists nothing, but the app has office logs → kept by default (HR may
 //     simply not have recorded a forgotten badge yet — the Excel merge's
 //     backfill exists to report exactly these), removed only on request, and
@@ -34,8 +41,10 @@
 //     with a clock-in but no clock-out, or today while a session is running.
 
 import { byTs, dateKey } from './timeUtils.js'
+import { previousDayKey, nextDayKey, carriedSession } from './sessionDay.js'
 
 const MINUTE_MS = 60_000
+const HOUR_MS = 60 * MINUTE_MS
 
 const pad = n => String(n).padStart(2, '0')
 
@@ -69,6 +78,34 @@ function pairSessions(platformLogs) {
     }
   }
   return sessions
+}
+
+/** The [startMs, endMs] spans of the sessions among one day's logs, both platforms. */
+function sessionSpans(dayLogs) {
+  return ['office', 'home'].flatMap(platform =>
+    pairSessions(dayLogs.filter(l => l.platform === platform).sort(byTs)).map(s => [s.startMs, s.endMs]))
+}
+
+/**
+ * Sessions filed under two days, for each day in `days`: the last log of a
+ * platform on that day is a resume, and the first log of the same platform on
+ * the next day is a pause. Before a session counted toward the day it started,
+ * a pause pressed after midnight was filed like that, and neither day counted
+ * the session.
+ */
+function findSplitSessions(logs, days) {
+  const found = []
+  for (const dk of days) {
+    const next = nextDayKey(dk)
+    for (const platform of ['office', 'home']) {
+      const last = logs.filter(l => l.platform === platform && l.date_key === dk).sort(byTs).at(-1)
+      const first = logs.filter(l => l.platform === platform && l.date_key === next).sort(byTs)[0]
+      if (last?.action === 'resume' && first?.action === 'pause' && byTs(last, first) < 0) {
+        found.push({ date: dk, platform, resume: last, pause: first })
+      }
+    }
+  }
+  return found
 }
 
 /** [startMs, endMs] minus every [zoneStart, zoneEnd] → the surviving pieces, in order. */
@@ -135,7 +172,7 @@ function placeBlock(block, free, minPieceMs) {
  * Returns one { session, pieces, overlapMs, hitZone } per session; `pieces`
  * ([[startMs, endMs]], sorted) equal to the session's own span means untouched.
  */
-function resolveHomeSessions({ homeSessions, orphanTimes, office, gapMs, minSessionMs, moveOfficeOverlap, dayStartMs, dayEndMs }) {
+function resolveHomeSessions({ homeSessions, orphanTimes, blocked = [], office, gapMs, minSessionMs, moveOfficeOverlap, dayStartMs, dayEndMs, latestStartMs = dayEndMs }) {
   const zones = office.map(([a, b]) => [a - gapMs, b + gapMs])
   const officeDistance = (a, b) => Math.min(...office.map(([o0, o1]) => b <= o0 ? o0 - b : a >= o1 ? a - o1 : 0))
 
@@ -162,7 +199,8 @@ function resolveHomeSessions({ homeSessions, orphanTimes, office, gapMs, minSess
   // order instead of leapfrogging each other.
   blocks.sort((x, y) => x.dist - y.dist || x.startMs - y.startMs)
 
-  const never = [...zones, ...orphanTimes.map(t => [t - MINUTE_MS, t + MINUTE_MS])]
+  // `blocked` is the previous day's time that runs past midnight into this day.
+  const never = [...zones, ...orphanTimes.map(t => [t - MINUTE_MS, t + MINUTE_MS]), ...blocked.map(([a, b]) => [a - MINUTE_MS, b + MINUTE_MS])]
   const takenByMoved = []  // spans (padded a minute) of pieces that had to move
   const taken = []         // spans of everything placed so far
   for (const block of blocks) {
@@ -173,7 +211,9 @@ function resolveHomeSessions({ homeSessions, orphanTimes, office, gapMs, minSess
       continue
     }
     if (inZone) block.state.hitZone = true
-    const free = subtractZones(dayStartMs, dayEndMs, [...never, ...taken])
+    // Moved time starts on its own day: a free gap that begins after midnight is
+    // not offered, while one that spans midnight may hold a session ending after it.
+    const free = subtractZones(dayStartMs, dayEndMs, [...never, ...taken]).filter(([g0]) => g0 < latestStartMs)
     for (const [a, b] of placeBlock(block, free, minSessionMs)) {
       block.state.pieces.push([a, b])
       const span = [a - MINUTE_MS, b + MINUTE_MS]
@@ -197,14 +237,36 @@ function resolveHomeSessions({ homeSessions, orphanTimes, office, gapMs, minSess
  * @param {boolean} args.moveOfficeOverlap     true, the default → home time inside HR's office hours is moved too;
  *                                             false → that part is cut, since HR already counts it as office time
  * @param {boolean} args.removeUnlistedOffice  true → also delete office logs on covered days HR has no record of
+ * @param {number}  args.maximumDailyHours     a session filed under two days that is longer than this is left alone
  * @param {Date}    args.now
  */
 export function planHrImport({
-  parsed, logs, dayOverrides = {},
+  parsed, logs: givenLogs, dayOverrides = {},
   commuteGapMinutes = 0, minHomeSessionMinutes = 0,
   enforceCommuteGap = true, moveOfficeOverlap = true, removeUnlistedOffice = false,
+  maximumDailyHours = 12,
   now = new Date(),
 }) {
+  // Sessions the app once filed under two days are filed under the day they
+  // started again, before anything else, so that the rest of the plan sees
+  // each of them as one session of that day. The day before the sheet's first
+  // day is looked at too, since its session may end on the sheet's first day.
+  // `logs` is the app's logs with those pauses refiled; the plan's operations
+  // name the app's own rows (`original`), so that undoing it restores them.
+  const sheetDays = parsed.days.map(d => d.date).sort()
+  const splitSessions = sheetDays.length
+    ? findSplitSessions(givenLogs, [previousDayKey(sheetDays[0]), ...sheetDays])
+    : []
+  const rejoined = []      // { date, platform, resume, pause }, filed under one day again
+  const leftSplit = []     // the same, longer than the daily maximum and left alone
+  for (const split of splitSessions) {
+    const lengthMs = new Date(split.pause.timestamp) - new Date(split.resume.timestamp)
+    ;(lengthMs > maximumDailyHours * HOUR_MS ? leftSplit : rejoined).push(split)
+  }
+  const refiledDay = new Map(rejoined.map(r => [r.pause.id, r.date]))
+  const original = new Map(givenLogs.map(l => [l.id, l]))
+  const logs = givenLogs.map(l => refiledDay.has(l.id) ? { ...l, date_key: refiledDay.get(l.id) } : l)
+
   // Never less than a minute, even with the gap switched off or set to 0: a home
   // log landing on the very same timestamp as an office log makes the day's net
   // time depend on which of the two happens to sort first (computeNetMs pairs
@@ -212,7 +274,33 @@ export function planHrImport({
   const gapMs = Math.max(MINUTE_MS, enforceCommuteGap ? commuteGapMinutes * MINUTE_MS : 0)
   const minSessionMs = Math.max(MINUTE_MS, minHomeSessionMinutes * MINUTE_MS)
   const todayKey = dateKey(now)
+  const yesterdayKey = previousDayKey(todayKey)
+  const nowMs = Math.floor(now.getTime() / MINUTE_MS) * MINUTE_MS
   const printDate = parsed.printDate || null
+
+  // Where the next day's own time begins, for each day of the sheet: a day's
+  // home time may run past midnight, but only up to the next day's first log or
+  // the start of HR's first office stay that day, less the commute gap.
+  const hrStartsByDay = new Map(parsed.days.map(d => [d.date,
+    d.intervals.filter(iv => iv.source === 'hr').map(iv => atLocal(d.date, iv.start))]))
+  const nextDayBeginsMs = dk => {
+    const next = nextDayKey(dk)
+    return Math.min(
+      atLocal(next, '23:59'),
+      ...logs.filter(l => l.date_key === next).map(l => new Date(l.timestamp).getTime() - MINUTE_MS),
+      ...(hrStartsByDay.get(next) || []).map(ms => ms - gapMs),
+    )
+  }
+  // The spans of each day's sessions as this plan leaves them, for the day
+  // after: what runs past midnight is taken time there. A day the plan does not
+  // rearrange is read from its logs instead.
+  const finalSpans = new Map()
+  const spansRunningInto = dk => {
+    const prev = previousDayKey(dk)
+    const spans = finalSpans.get(prev) ?? sessionSpans(logs.filter(l => l.date_key === prev))
+    const startMs = atLocal(dk, '00:00')
+    return spans.filter(([, b]) => b > startMs).map(([a, b]) => [Math.max(a, startMs), b])
+  }
 
   // Which days the sheet can vouch for having NO office hours. Printed on the
   // 26th, it knows nothing yet about the 26th onward; without a print date,
@@ -286,9 +374,13 @@ export function planHrImport({
 
     let matchesAlready = false
     const malformed = hr.some((iv, i) => iv.endMs <= iv.startMs || (i > 0 && iv.startMs < hr[i - 1].endMs))
-    // A running timer would be cut off mid-session — let today settle first.
+    // A running timer would be cut off mid-session — let the day settle first.
+    // That is today while a session runs, and yesterday while a session started
+    // yesterday still runs past midnight.
     const liveToday = dk === todayKey &&
       (officeLogs.at(-1)?.action === 'resume' || homeLogs.at(-1)?.action === 'resume')
+    const liveYesterday = dk === yesterdayKey &&
+      ['office', 'home'].some(platform => carriedSession(logs, platform, now)?.date_key === dk)
 
     if (day.incomplete || malformed) {
       entry.office = 'skipped'
@@ -304,9 +396,9 @@ export function planHrImport({
       } else if (officeLogs.length) {
         entry.office = 'unlisted'
       }
-    } else if (liveToday) {
+    } else if (liveToday || liveYesterday) {
       entry.office = 'skipped'
-      entry.note = 'A session is still running today'
+      entry.note = liveToday ? 'A session is still running today' : 'A session started this day is still running'
     } else {
       const officeMatches = officeLogs.length === hr.length * 2 &&
         appOffice.length === hr.length &&
@@ -320,18 +412,27 @@ export function planHrImport({
         entry.office = officeLogs.length ? 'replaced' : 'added'
       }
 
-      // Moved home time stays on its own calendar day (date_key), and never in the future.
+      // Moved home time stays filed under its own day (date_key) and starts on
+      // it, but may run past midnight up to where the next day's own time
+      // begins; it never lands in the future, nor on time the previous day's
+      // sessions run into.
       const dayStartMs = atLocal(dk, '00:00')
-      let dayEndMs = atLocal(dk, '23:59')
-      if (dk === todayKey) dayEndMs = Math.min(dayEndMs, Math.floor(now.getTime() / MINUTE_MS) * MINUTE_MS)
+      const midnightMs = atLocal(nextDayKey(dk), '00:00')
+      const dayEndMs = Math.min(nextDayBeginsMs(dk), nowMs)
       const paired = new Set(homeSessions.flatMap(s => [s.resume.id, s.pause.id]))
 
       const resolved = resolveHomeSessions({
         homeSessions,
         orphanTimes: homeLogs.filter(l => !paired.has(l.id)).map(l => new Date(l.timestamp).getTime()),
+        blocked: spansRunningInto(dk),
         office: hr.map(iv => [iv.startMs, iv.endMs]),
-        gapMs, minSessionMs, moveOfficeOverlap, dayStartMs, dayEndMs,
+        gapMs, minSessionMs, moveOfficeOverlap, dayStartMs, dayEndMs, latestStartMs: midnightMs,
       })
+      finalSpans.set(dk, [
+        ...hr.map(iv => [iv.startMs, iv.endMs]),
+        ...resolved.flatMap(({ pieces }) => pieces),
+      ])
+      const span = ([a, b]) => ({ start: hm(a), end: hm(b), endsNextDay: b >= midnightMs })
 
       for (const { session: s, pieces: kept, overlapMs, hitZone } of resolved) {
         overlapHomeMs += overlapMs
@@ -356,8 +457,8 @@ export function planHrImport({
           kind: kept.length === 0 ? 'removed' : lostMs > 0 ? 'shortened' : kept.length > 1 ? 'split' : 'moved',
           // 'overlap': sat inside HR's office hours · 'gap': too close to them · 'room': pushed by a session that moved
           reason: overlapMs > 0 ? 'overlap' : hitZone ? 'gap' : 'room',
-          from: { start: hm(s.startMs), end: hm(s.endMs) },
-          to: kept.map(([a, b]) => ({ start: hm(a), end: hm(b) })),
+          from: span([s.startMs, s.endMs]),
+          to: kept.map(span),
           shiftMs: kept.length === 1 ? kept[0][0] - s.startMs : 0,
           lostMs,
           overlapCutMs: moveOfficeOverlap ? 0 : Math.min(lostMs, overlapMs),
@@ -374,20 +475,45 @@ export function planHrImport({
   const resultDayOverrides = { ...dayOverrides }
   for (const change of overrideChanges) resultDayOverrides[change.date] = change.new
 
+  // The operations name the app's own rows, so that the journal records each
+  // one as it was and undoing the import restores it. A refiled pause carries
+  // its new day in its update, and gets an update of its own when nothing else
+  // changes it.
+  const appDeletes = deletes.map(l => original.get(l.id) ?? l)
+  const deletedIds = new Set(appDeletes.map(l => l.id))
+  const appUpdates = updates.map(u => ({
+    ...u,
+    log: original.get(u.log.id) ?? u.log,
+    ...(refiledDay.has(u.log.id) ? { newDateKey: refiledDay.get(u.log.id) } : {}),
+  }))
+  const updatedIds = new Set(appUpdates.map(u => u.log.id))
+  for (const { pause, date } of rejoined) {
+    if (!deletedIds.has(pause.id) && !updatedIds.has(pause.id)) appUpdates.push({ log: pause, newTs: pause.timestamp, newDateKey: date })
+  }
+  const describe = ({ date, platform, resume, pause }) => ({
+    date, platform, start: hm(resume.timestamp), end: hm(pause.timestamp),
+    endsOn: pause.date_key, lengthMs: new Date(pause.timestamp) - new Date(resume.timestamp),
+  })
+  const changeCount = appDeletes.length + appUpdates.length + inserts.length + overrideChanges.length
+
   return {
     year: parsed.year,
     month: parsed.month,
     monthKey: `${parsed.year}-${pad(parsed.month)}`,
     printDate,
     days,
-    deletes, updates, inserts,
+    rejoined: rejoined.map(describe),
+    leftSplit: leftSplit.map(describe),
+    deletes: appDeletes, updates: appUpdates, inserts,
     overrideChanges,
     dayOverrides,
     resultDayOverrides,
-    changeCount: deletes.length + updates.length + inserts.length + overrideChanges.length,
-    hasChanges: deletes.length + updates.length + inserts.length + overrideChanges.length > 0,
-    resultLogs: applyPlanToLogs(logs, { deletes, updates, inserts }),
+    changeCount,
+    hasChanges: changeCount > 0,
+    resultLogs: applyPlanToLogs(givenLogs, { deletes: appDeletes, updates: appUpdates, inserts }),
     stats: {
+      rejoinedSessions: rejoined.length,
+      leftSplitSessions: leftSplit.length,
       officeDaysChanged: days.filter(d => d.office === 'added' || d.office === 'replaced').length,
       homeSessionsChanged: days.reduce((n, d) => n + d.home.length, 0),
       unlistedDays: days.filter(d => d.office === 'unlisted' || d.office === 'removed').length,
@@ -406,11 +532,15 @@ export function planHrImport({
  * (the rows as the server returned them) stand in for the plan's own inserts when given. */
 export function applyPlanToLogs(logs, { deletes, updates, inserts }, insertedRows = null) {
   const deletedIds = new Set(deletes.map(l => l.id))
-  const newTsById = new Map(updates.map(u => [u.log.id, u.newTs]))
+  const updateById = new Map(updates.map(u => [u.log.id, u]))
   return [
     ...logs
       .filter(l => !deletedIds.has(l.id))
-      .map(l => newTsById.has(l.id) ? { ...l, timestamp: newTsById.get(l.id) } : l),
+      .map(l => {
+        const u = updateById.get(l.id)
+        if (!u) return l
+        return { ...l, timestamp: u.newTs, ...(u.newDateKey ? { date_key: u.newDateKey } : {}) }
+      }),
     ...(insertedRows ?? inserts),
   ]
 }
@@ -470,7 +600,10 @@ export async function applyHrImport(sb, plan, { userId, otBefore, otAfter }) {
       vacationDays: overrideChanges.length,
       otBefore,
       otAfter,
-      dateKeys: plan.days.filter(d => d.office !== 'unlisted' && d.office !== 'skipped' || d.vacationSynced).map(d => d.date),
+      dateKeys: [...new Set([
+        ...plan.days.filter(d => d.office !== 'unlisted' && d.office !== 'skipped' || d.vacationSynced).map(d => d.date),
+        ...(plan.rejoined || []).map(r => r.date),
+      ])].sort(),
     },
   }).select().single()
   if (journalErr) {
@@ -496,9 +629,11 @@ export async function applyHrImport(sb, plan, { userId, otBefore, otAfter }) {
       insertedRows = data || []
     }
 
-    // A moved home session stays on its own day, so date_key never changes.
+    // A moved home session stays filed under its own day; only the pause of a
+    // session once filed under two days changes its date_key.
     for (const update of updates) {
-      const { error } = await sb.from('work_logs').update({ timestamp: update.newTs }).eq('id', update.log.id)
+      const change = { timestamp: update.newTs, ...(update.newDateKey ? { date_key: update.newDateKey } : {}) }
+      const { error } = await sb.from('work_logs').update(change).eq('id', update.log.id)
       if (error) throw error
       appliedUpdates.push(update)
     }
@@ -510,7 +645,7 @@ export async function applyHrImport(sb, plan, { userId, otBefore, otAfter }) {
   } catch (cause) {
     let rolledBack = true
     for (const { log } of appliedUpdates) {
-      const { error } = await sb.from('work_logs').update({ timestamp: log.timestamp }).eq('id', log.id)
+      const { error } = await sb.from('work_logs').update({ timestamp: log.timestamp, date_key: log.date_key }).eq('id', log.id)
       if (error) rolledBack = false
     }
     if (insertedRows.length) {

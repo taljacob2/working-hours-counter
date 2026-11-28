@@ -7,6 +7,7 @@ A personal work-hours tracking app built with **Svelte + Supabase**, deployed to
 - **Two platforms** — Office and Home, each with Resume/Pause buttons
 - **Idempotent logging** — duplicate consecutive presses are silently ignored
 - **Live timers** — net worked time updates every second
+- **Sessions past midnight** — a session counts toward the day it started: pausing after midnight files the end under that day, and a session from yesterday that has run longer than the daily maximum asks when it really ended
 - **Overtime tracking** — daily OT and cumulative monthly OT (only logged days count)
 - **Calendar view** — per-day summaries with color-coded OT borders
 - **Editable logs** — edit timestamp, platform, action, and note; or delete
@@ -211,8 +212,8 @@ src/
 ### Tests
 
 ```bash
-npm test          # HR import rules and what loads at sign-in (tests/*.test.mjs) — Node's built-in runner, no extra dependencies
-npm run test:py   # reading HR's sheet (tests/test_parse_office_hours.py) — needs `pip install -r requirements.txt`
+npm test          # HR import rules, what loads at sign-in, and which day a session belongs to (tests/*.test.mjs) — Node's built-in runner, no extra dependencies
+npm run test:py   # reading HR's sheet, and the report's stays past midnight (tests/test_*.py) — needs `pip install -r requirements.txt`
 ```
 
 Both suites, and a production build, also run on every pull request and on every push to `master` ([`.github/workflows/tests.yml`](./.github/workflows/tests.yml)); they need no secrets.
@@ -225,7 +226,7 @@ Real HR files hold personal attendance data and are git-ignored, so the tests us
 
 ### Trying the whole app without an account
 
-`npm run dev`, then open http://localhost:5173/working-hours-counter/dev/app.html. That page ([`dev/app-harness.js`](./dev/app-harness.js)) runs the real app, sign-in screen included, over a fake account: [`dev/fake-supabase.js`](./dev/fake-supabase.js) answers every request the Supabase client makes from tables kept in the browser tab, and refuses any request to another host, so nothing reaches a real project even when `.env` names one. Any email and password sign in. The account comes with a month of logs and a value for every setting that differs from the default, which makes a setting that failed to load easy to spot; `__settings()` in the console lists them. To see what the app does when a read fails, add `?fail=work_logs.select` (or another table and operation) to the address, or set `__failNext` in the console; `__failNext = 'auth.logout'` makes the next sign-out fail as if the server could not be reached. A reload keeps the session and what was saved, and the Reset button starts over. Like the page above, it never ships in the production build.
+`npm run dev`, then open http://localhost:5173/working-hours-counter/dev/app.html. That page ([`dev/app-harness.js`](./dev/app-harness.js)) runs the real app, sign-in screen included, over a fake account: [`dev/fake-supabase.js`](./dev/fake-supabase.js) answers every request the Supabase client makes from tables kept in the browser tab, and refuses any request to another host, so nothing reaches a real project even when `.env` names one. Any email and password sign in. The account comes with a month of logs and a value for every setting that differs from the default, which makes a setting that failed to load easy to spot; `__settings()` in the console lists them. To watch what happens around midnight, add `?now=2026-11-28T00:30` to the address: the page runs as if it were that moment. To see what the app does when a read fails, add `?fail=work_logs.select` (or another table and operation) to the address, or set `__failNext` in the console; `__failNext = 'auth.logout'` makes the next sign-out fail as if the server could not be reached. A reload keeps the session and what was saved, and the Reset button starts over. Like the page above, it never ships in the production build.
 
 ---
 

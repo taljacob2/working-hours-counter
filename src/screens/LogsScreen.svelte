@@ -3,6 +3,7 @@
   import { user, logs, selectedDate, calCursor, logResolution, editingLogId, selectedDayLogs, showToast } from '../stores/appStore.js'
   import { getSupabase } from '../lib/supabase.js'
   import { revertOverrideChanges } from '../lib/hrImport.js'
+  import { editDateKey } from '../lib/sessionDay.js'
   import { fmtDuration, dateKey, computeNetMs, computeTotalMs, byTs,
            loggedDaysInMonth, monthBounds, monthCumulativeOtMs, isOffDay } from '../lib/timeUtils.js'
   import { requiredHours, minimumDailyHours, maximumDailyHours, commuteGapMinutes, use24HourFormat, offDays, dayOverrides, rebalHistoryCap, rebalRandomnessMinutes, rebalMinHomeSessionMinutes } from '../stores/appStore.js'
@@ -132,7 +133,9 @@
       platform:   editForm.platform,
       action:     editForm.action,
       note:       editForm.note,
-      date_key:   editForm.timestamp.slice(0,10),
+      // A pause that closes a session started the day before stays with it
+      // (src/lib/sessionDay.js); any other log is filed under its own day.
+      date_key:   editDateKey($logs, { id: editForm.isNew ? null : editForm.id, platform: editForm.platform, action: editForm.action }, new Date(editForm.timestamp)),
     }
 
     if (editForm.isNew) {
@@ -961,7 +964,8 @@
   async function applyExtendResume(logId, newTs) {
     isSaving = true
     const sb = getSupabase()
-    const payload = { timestamp: newTs, date_key: newTs.slice(0, 10) }
+    // Rebalancing moves a log within its day, so its date_key stays as it is.
+    const payload = { timestamp: newTs }
     const { error } = await sb.from('work_logs').update(payload).eq('id', logId)
     isSaving = false
     if (error) { showToast('Update failed: ' + error.message, 'error'); return }
@@ -1058,7 +1062,8 @@
     const sb = getSupabase()
 
     for (const { logId, newTs } of updates) {
-      const { error } = await sb.from('work_logs').update({ timestamp: newTs, date_key: newTs.slice(0, 10) }).eq('id', logId)
+      // Rebalancing moves a log within its day, so its date_key stays as it is.
+      const { error } = await sb.from('work_logs').update({ timestamp: newTs }).eq('id', logId)
       if (error) { showToast('Apply failed: ' + error.message, 'error'); isSaving = false; return }
     }
 
@@ -1076,7 +1081,7 @@
 
     let newLogs = $logs.filter(l => !deletes.includes(l.id))
     for (const { logId, newTs } of updates)
-      newLogs = newLogs.map(l => l.id === logId ? { ...l, timestamp: newTs, date_key: newTs.slice(0, 10) } : l)
+      newLogs = newLogs.map(l => l.id === logId ? { ...l, timestamp: newTs } : l)
     newLogs = [...newLogs, ...insertedRows]
     logs.set(newLogs)
 
@@ -1180,10 +1185,8 @@
     const { logId, newTs } = sugg
     isSaving = true
     const sb = getSupabase()
-    const payload = {
-      timestamp: newTs,
-      date_key: newTs.slice(0, 10),
-    }
+    // Rebalancing moves a log within its day, so its date_key stays as it is.
+    const payload = { timestamp: newTs }
     const { error } = await sb.from('work_logs').update(payload).eq('id', logId)
     isSaving = false
     if (error) { showToast('Update failed: ' + error.message, 'error'); return }

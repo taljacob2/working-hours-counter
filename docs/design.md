@@ -34,8 +34,9 @@ and why.
   question did not restate that reason, so the owner may still want it back; going back is one default in
   `planHrImport` and one in the preview.
 - **Home time is otherwise cut only when the day is full (2026-11-27).** Apart from the entry above, a home session
-  loses time only when its calendar day has no free time left for it. Moved time never crosses midnight, because a
-  log belongs to the day in its `date_key`, and never lands in the future.
+  loses time only when its calendar day has no free time left for it. Moved time never lands in the future. Until
+  2026-11-28 it never crossed midnight either; since sessions count toward the day they started, it may (see "Which
+  day a session belongs to" below).
 - **HR's vacation days become off days; the app's own off days stay (2026-11-27).** A day HR marks as vacation gets
   the app's per-date override `off`, even over an override of `work`. The owner asked for the sync: "you should sync
   it to the app". That it runs one way only is Claude's choice: an off day set in the app is how a vacation reaches
@@ -89,6 +90,45 @@ and why.
     back to this screen.
   - Not chosen: trying again on its own when the browser comes back online, and opening the app read-only. Either
     can be added later; neither was asked for.
+
+### Which day a session belongs to
+
+- **A session counts toward the day it started (2026-11-28).** Asked whether a session that crosses midnight should
+  count toward the day it started, the owner answered "ok". In the data, a session's end is filed under the same
+  `date_key` as its start, even when it falls after midnight, so the day it started counts all of it. Until now the
+  end was filed under the day it was pressed, and neither day counted the session. Not offered: splitting a session
+  at midnight so that each day gets its part, which would write logs nobody pressed.
+- **The rule holds across the whole app, not only in the HR import (2026-11-28).** The roadmap item was about the
+  import, but reading the code showed the buttons split such a session too. Asked whether to fix the whole app or the
+  import only, the owner chose "Whole app": the main screen's buttons, the office auto-tracking, the main screen's
+  display after midnight, the HR import, and sessions already filed under two days.
+- **A session from yesterday that has run past the daily maximum asks when it ended (2026-11-28).** A pause after
+  midnight closes yesterday's session under yesterday's date, which would credit a session left running by mistake
+  with all its hours. Asked what should happen then, the owner chose "Ask past your daily max": once the session has
+  run longer than the maximum daily hours setting, the main screen asks when it really ended instead of closing it
+  at the time of the press. Not chosen: always closing it at the time of the press.
+- **How the rule is carried out (2026-11-28).** Claude's choices within the three decisions above:
+  - Only a session started yesterday carries over (`src/lib/sessionDay.js`). One left open since an earlier day stays
+    as it was, counted nowhere, so that a session forgotten days ago does not come back on the main screen.
+  - The main screen shows a session carried over from yesterday as running, with a line saying since when and that it
+    counts toward yesterday. Today's figures and the month's totals leave it out until it ends; it counts once paused.
+  - Office auto-tracking files an exit after midnight under the day the stay started, and never asks, because the
+    geofence saw when the office was left.
+  - A pause saved by hand in the Logs screen that closes a session started the day before stays with it. Rebalance
+    keeps a log's `date_key` as it is when it moves the log, since it moves logs within their day. It used to refile
+    the log under the UTC date of its new time, which in Israel is the day before for anything between 00:00 and
+    02:59; that bug was found while making this change.
+  - The HR import lets moved home time run past midnight, up to the next day's first log or HR's first office stay
+    that day less the commute gap, but never start after midnight; time the previous day's sessions run into is
+    taken. One piece still wins over a split, so a long session may move into the night instead of being split around
+    the office stay: on the test sheet, ten hours that sat inside an office day of 09:00-17:00 now run from 17:45 to
+    03:45 rather than 00:00-08:15 and 17:45-19:30. The preview marks such an end "(next day)".
+  - Sessions filed under two days before the rule are refiled by the HR import, for the days of the sheet and the day
+    before it, through the same preview and Revert. One longer than the daily maximum is listed and left for a hand
+    fix, by the same reasoning as the main screen's question. There is no separate repair for months that are never
+    imported.
+  - The Excel report counts an exit that is earlier on the clock than its entry as the next day's, so a row from
+    23:00 to 01:00 is two hours, not minus twenty-two. HR's own night-shift rows are counted the same way.
 
 ### Tests and working conventions
 

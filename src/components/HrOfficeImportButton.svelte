@@ -32,6 +32,7 @@
         enforceCommuteGap: enforceGap,
         moveOfficeOverlap: moveOverlap,
         removeUnlistedOffice: removeUnlisted,
+        maximumDailyHours: $maximumDailyHours,
       })
     : null
 
@@ -62,7 +63,7 @@
     const [h, m] = hhmm.split(':').map(Number)
     return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`
   }
-  const range  = iv  => `${fmtHm(iv.start)}–${fmtHm(iv.end)}`
+  const range  = iv  => `${fmtHm(iv.start)}–${fmtHm(iv.end)}${iv.endsNextDay ? ' (next day)' : ''}`
   const ranges = ivs => ivs.map(range).join(', ')
 
   function fmtDay(dk) {
@@ -231,6 +232,9 @@
       {#if plan.stats.homeSessionsChanged}
         <span class="pill pill-home">🏠 {plural(plan.stats.homeSessionsChanged, 'home session')} moved</span>
       {/if}
+      {#if plan.stats.rejoinedSessions}
+        <span class="pill pill-home">🌙 {plural(plan.stats.rejoinedSessions, 'session')} past midnight filed under one day</span>
+      {/if}
       {#if plan.stats.lostHomeMs}
         <span class="pill pill-ot-neg tabnum">✂ {fmtDuration(plan.stats.lostHomeMs)} of home time cut</span>
       {/if}
@@ -250,6 +254,16 @@
     {#if plan.stats.uncoveredDays}
       <p class="notice">
         ℹ {plural(plan.stats.uncoveredDays, 'day')} with office logs {plan.stats.uncoveredDays === 1 ? 'falls' : 'fall'} on or after the day this file was printed{plan.printDate ? ` (${fmtDay(plan.printDate)})` : ''}, so HR has nothing on {plan.stats.uncoveredDays === 1 ? 'it' : 'them'} yet — left as {plan.stats.uncoveredDays === 1 ? 'it is' : 'they are'}.
+      </p>
+    {/if}
+    {#if plan.rejoined.length}
+      <p class="notice">
+        ℹ {plan.rejoined.length === 1 ? 'A session' : `${plan.rejoined.length} sessions`} that ran past midnight {plan.rejoined.length === 1 ? 'was' : 'were'} filed under two days, so neither day counted {plan.rejoined.length === 1 ? 'it' : 'them'}. A session counts toward the day it started, so {plan.rejoined.length === 1 ? 'it is' : 'each is'} filed under that day again: {plan.rejoined.map(r => `${fmtDay(r.date)} ${r.platform} ${fmtHm(r.start)}–${fmtHm(r.end)} (next day)`).join(', ')}.
+      </p>
+    {/if}
+    {#if plan.leftSplit.length}
+      <p class="notice notice-warn">
+        ⚠ {plan.leftSplit.length === 1 ? 'A session' : `${plan.leftSplit.length} sessions`} filed under two days {plan.leftSplit.length === 1 ? 'is' : 'are'} longer than your {$maximumDailyHours}h daily maximum, so {plan.leftSplit.length === 1 ? 'it' : 'they'} may have been left running by mistake. {plan.leftSplit.length === 1 ? 'It is' : 'They are'} left as {plan.leftSplit.length === 1 ? 'it is' : 'they are'}; fix {plan.leftSplit.length === 1 ? 'it' : 'them'} by hand on the Logs screen: {plan.leftSplit.map(r => `${fmtDay(r.date)} ${r.platform} ${fmtHm(r.start)}–${fmtHm(r.end)} (next day)`).join(', ')}.
       </p>
     {/if}
     {#if aboveMaxDays}
