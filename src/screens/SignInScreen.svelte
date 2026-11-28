@@ -14,7 +14,7 @@
   let showPassword = false
 
   // From App.svelte: loads the account's logs and settings, then opens the app.
-  // It throws when the logs cannot be read.
+  // It throws when either cannot be read.
   export let onSignedIn
 
   function switchMode(next) {

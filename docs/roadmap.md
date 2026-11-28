@@ -29,18 +29,21 @@ repeated here.
   whole app over a fake account (`dev/app.html`), never on a real account. By the code, signing in with Google or
   GitHub was not affected, because the page reloads on the way back; that was read, not watched. Done means: the pull
   request is merged.
+- **An app that could not load its data no longer opens on default settings (pull request 37).** This was the first
+  item of the Next list, found while fixing the sign-in bug, until the owner asked for it on 2026-11-28. When the page
+  opened with a session and the logs could not be read, the app opened all the same, with no logs and every setting at
+  its default, and a save from there wrote the defaults over the account's stored values. Now a screen says the data
+  could not be loaded and why, with a Try again button and a way to sign out, and a failed settings query counts as a
+  failure too. Watched on the dev page, never on a real account: the screen in place of the app when the logs failed
+  and when the settings failed, no setting applied and no location watch started while it showed, a retry that failed
+  again showing the new reason, a retry that worked opening the app with all twenty-nine settings as stored, sign-out
+  from the screen, sign-out when the server could not be reached (the session is kept and the screen says so), and a
+  sign-in whose settings failed to load staying on the sign-in screen with the reason. Done means: the pull request
+  is merged.
 
 ## Next, in this order
 
-1. **An app that could not load its data should not open on default settings.** Found on 2026-11-28 while fixing the
-   sign-in bug, and watched on the dev page (`dev/app.html?fail=work_logs.select`). When the page opens with a session
-   and the logs cannot be read, the app opens all the same, with no logs and every setting at its default; the only
-   trace is a line in the console. Saving a setting or marking a day from there writes defaults over the account's
-   stored values, the same damage the sign-in bug did, only rarer. A failed settings query is passed over too, at
-   start and at sign-in, and leaves every setting at this device's copy or its default; that part was read in the
-   code, not watched. It needs a decision first: what the app shows when it cannot load, where an error with a retry
-   button is the obvious candidate.
-2. **Home sessions that cross midnight, in the HR import.** Added 2026-11-28 as a scope cut from the HR import round.
+1. **Home sessions that cross midnight, in the HR import.** Added 2026-11-28 as a scope cut from the HR import round.
    A session that starts on one day and is paused on the next is two unpaired logs to the import, so it is neither
    checked against HR's office hours nor moved, and a session moved late in the evening is stopped at 23:59 instead of
    running past it. It matters for late shifts. It depends on deciding how a session belongs to a day when its two

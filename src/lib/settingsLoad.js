@@ -14,8 +14,8 @@
 // src/stores/appStore.js, so the caller can set them in a loop. The function
 // reads only what it is handed, which lets the tests run it without a browser.
 //
-//   rows    the rows of work_settings, [{ key, value }], or null when the
-//           query failed
+//   rows    the rows of work_settings, [{ key, value }]; null is read as no
+//           rows
 //   local   key => string | null, normally localStorage.getItem
 //   newId   makes the id of an office location migrated from the old
 //           single-location setting
@@ -85,4 +85,25 @@ export function resolveSettings(rows, local = () => null, newId = () => crypto.r
     employmentStartDate: text('employmentStartDate', 'whl_employment_start_date', ''),
     workAgreementText: text('workAgreementText', 'whl_work_agreement_text', ''),
   }
+}
+
+// Reads an account's logs and stored settings, and throws the error of the
+// first query that fails. It sets nothing: loadAll.js sets the stores from what
+// this returns, so a failed read leaves no store half loaded.
+//
+// A failed settings query is an error like a failed logs query. It used to be
+// passed over, which left every setting at this device's copy or its default,
+// and the next save then wrote those over what the account had stored.
+//
+//   sb      the Supabase client
+//   local   as for resolveSettings
+export async function readAccount(sb, local = () => null) {
+  const { data: logs, error: logsError } = await sb
+    .from('work_logs').select('*').order('timestamp', { ascending: true })
+  if (logsError) throw logsError
+
+  const { data: rows, error: settingsError } = await sb.from('work_settings').select('key, value')
+  if (settingsError) throw settingsError
+
+  return { logs: logs || [], settings: resolveSettings(rows, local) }
 }

@@ -13,6 +13,7 @@
   import TopBar      from './components/TopBar.svelte'
   import ConfigScreen   from './screens/ConfigScreen.svelte'
   import SignInScreen   from './screens/SignInScreen.svelte'
+  import LoadFailedScreen from './screens/LoadFailedScreen.svelte'
   import MainScreen     from './screens/MainScreen.svelte'
   import LogsScreen     from './screens/LogsScreen.svelte'
   import SettingsScreen   from './screens/SettingsScreen.svelte'
@@ -40,24 +41,28 @@
     if (!session) { screen.set('signin'); return }
 
     user.set(session.user)
-    // A session found at start opens the app even when loading fails, as it
-    // always has; the reason is in the console.
-    try { await loadAll(sb) } catch (e) { console.error('loadAll error', e) }
-    enterApp()
+    // When the data cannot be read, the app does not open: on defaults, the
+    // next save would write them over what the account has stored. The
+    // load-failed screen says why and can try again.
+    try {
+      await loadAndEnter(sb)
+    } catch (e) {
+      console.error('loadAll error', e)
+      loadFailedReason = e?.message || String(e)
+      screen.set('loadfailed')
+    }
   })
 
-  // Opens the app once a session's data is in the stores. Both ways in end
-  // here: a session found when the page opens, and the sign-in screen.
-  function enterApp() {
+  let loadFailedReason = ''
+
+  // Loads the account into the stores, then opens the app. Every way in goes
+  // through here: a session found when the page opens, the sign-in screen and
+  // the load-failed screen's retry. It throws when the logs or the settings
+  // cannot be read, and then opens nothing; the caller shows why.
+  async function loadAndEnter(sb) {
+    await loadAll(sb)
     screen.set('main')
     scheduleNotifications()
-  }
-
-  // Handed to the sign-in screen, which calls it once the account is signed
-  // in. It throws when the logs cannot be read, and that screen shows why.
-  async function onSignedIn(sb) {
-    await loadAll(sb)
-    enterApp()
   }
 
   // ── GeoFence watcher ─────────────────────────────────────────
@@ -163,7 +168,9 @@
 {:else if $screen === 'config'}
   <ConfigScreen />
 {:else if $screen === 'signin'}
-  <SignInScreen {onSignedIn} />
+  <SignInScreen onSignedIn={loadAndEnter} />
+{:else if $screen === 'loadfailed'}
+  <LoadFailedScreen reason={loadFailedReason} onRetry={loadAndEnter} />
 {:else if isApp}
   <TopBar />
   <div class="app-body">

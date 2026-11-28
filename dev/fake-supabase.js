@@ -24,6 +24,8 @@
 //   __failNext = 'work_logs.select'    make the next such call fail once; the
 //                                      operations are select, insert, upsert,
 //                                      update and delete
+//   __failNext = 'auth.logout'         make the next sign-out fail once, as if
+//                                      the server could not be reached
 //   __requests                         every answered request, oldest first
 //
 // A call made while the page loads cannot be armed from the console, so the
@@ -209,6 +211,11 @@ export function installFakeSupabase(seed) {
     const method = (init.method || input.method || 'GET').toUpperCase()
     const serves = url.pathname.startsWith('/auth/v1/') || url.pathname.startsWith('/rest/v1/')
     if (!serves && url.origin === window.location.origin) return realFetch(input, init)
+    if (url.pathname === '/auth/v1/logout' && window.__failNext === 'auth.logout') {
+      window.__failNext = null
+      window.__requests.push(`${method} ${url.pathname} -> no answer`)
+      throw new TypeError('Failed to fetch')
+    }
 
     const headers = new Headers(init.headers || input.headers || {})
     let body = null

@@ -70,10 +70,23 @@ and why.
   move changed one thing on purpose. When neither the account nor the device has an office location, the list is
   now set to empty, where the old code left the store untouched. On a fresh page that is the same; it differs only
   after signing out and in again without a reload, where a list loaded for the previous account could stay.
-- **A failed load is handled as before (2026-11-28).** Not a decision, a limit of this round, and Claude's choice. At
-  sign-in, logs that cannot be read keep the user on the sign-in screen with the reason. With a session found when
-  the page opens, the app opens anyway on default settings. That second case can write defaults over stored values
-  and is the first item of the roadmap's Next list.
+- **A load that fails never opens the app; a screen says why and can try again (2026-11-28).** The owner chose it,
+  "yes, fix the load failure with a retry screen", when Claude proposed an error with a retry button. Until then a
+  session found as the page opened went into the app even when its logs could not be read, with no logs and every
+  setting at its default, and the next save wrote those defaults over the account's stored values. Now `App.svelte`
+  shows `src/screens/LoadFailedScreen.svelte` instead: the reason, a Try again button that runs the same load as
+  sign-in, and a Sign out link for a session that belongs to the wrong account. At sign-in, a failed load keeps the
+  user on the sign-in screen with the reason, as before. Claude's choices within it:
+  - A settings query that fails is a failure, like logs that cannot be read. It used to be passed over, leaving this
+    device's copies or the defaults, which does the same damage. Every project set up with the app's SQL has had the
+    `work_settings` table since the first commit, so no working setup should start failing.
+  - The stores are set only once both reads have succeeded (`readAccount` in `src/lib/settingsLoad.js` reads,
+    `loadAll` sets), so a failure never leaves the logs loaded and the settings not.
+  - The Sign out link is Claude's addition: the way out when trying again does not help. When it cannot reach the
+    server it says so and stays, because Supabase then keeps the session, and the next page load would come straight
+    back to this screen.
+  - Not chosen: trying again on its own when the browser comes back online, and opening the app read-only. Either
+    can be added later; neither was asked for.
 
 ### Tests and working conventions
 

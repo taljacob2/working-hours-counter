@@ -5,20 +5,16 @@
 // were two.
 
 import * as stores from '../stores/appStore.js'
-import { resolveSettings } from './settingsLoad.js'
+import { readAccount } from './settingsLoad.js'
 
-// Throws when the logs cannot be read. The settings query is allowed to fail:
-// every setting then falls back to this device's saved copy or its default.
+// Throws when the logs or the settings cannot be read, and then sets no store:
+// opening the app on defaults would let the next save write them over what the
+// account has stored. App.svelte shows the reason with a way to try again.
 export async function loadAll(sb) {
   stores.loading.set(true)
   try {
-    const { data: logData, error: logErr } = await sb
-      .from('work_logs').select('*').order('timestamp', { ascending: true })
-    if (logErr) throw logErr
-    stores.logs.set(logData || [])
-
-    const { data: rows } = await sb.from('work_settings').select('key, value')
-    const settings = resolveSettings(rows, key => localStorage.getItem(key))
+    const { logs, settings } = await readAccount(sb, key => localStorage.getItem(key))
+    stores.logs.set(logs)
     for (const [name, value] of Object.entries(settings)) stores[name].set(value)
   } finally {
     stores.loading.set(false)

@@ -1,6 +1,7 @@
 // What the app loads for an account when a session starts
 // (src/lib/settingsLoad.js): every setting is read, the account's value wins
-// over this device's saved copy, and that wins over the default.
+// over this device's saved copy, and that wins over the default. A query that
+// fails stops the load instead of leaving the defaults in place.
 //
 // The test that matters most is "every setting is read from the account". The
 // sign-in screen once had its own copy of the loader that read three settings
@@ -12,7 +13,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { resolveSettings } from '../src/lib/settingsLoad.js'
+import { resolveSettings, readAccount } from '../src/lib/settingsLoad.js'
 
 const DEFAULTS = {
   requiredHours: 9,
@@ -91,7 +92,7 @@ test('with nothing stored anywhere, every setting is its default', () => {
   assert.deepEqual(resolveSettings([]), DEFAULTS)
 })
 
-test('a failed settings query gives the defaults too, and does not throw', () => {
+test('no rows at all (null) gives the defaults too, and does not throw', () => {
   assert.deepEqual(resolveSettings(null), DEFAULTS)
 })
 
@@ -161,4 +162,49 @@ test('a saved list of office locations wins over the old single location', () =>
   ], () => null, () => 'new-id')
   assert.deepEqual(got.officeLocations, [OFFICE])
   assert.equal(got.activeOfficeId, 'o1')
+})
+
+// A stand-in for the Supabase client with only the two reads readAccount
+// makes. `fail` names the table whose query returns an error.
+function client({ logs = [], rows = [], fail = null } = {}) {
+  const asked = []
+  const sb = {
+    asked,
+    from: table => ({
+      select: () => {
+        asked.push(table)
+        const result = table === fail
+          ? { data: null, error: { message: `${table} could not be read` } }
+          : { data: table === 'work_logs' ? logs : rows, error: null }
+        const query = Promise.resolve(result)
+        query.order = () => query
+        return query
+      },
+    }),
+  }
+  return sb
+}
+
+test('reading an account returns its logs and every setting', async () => {
+  const logs = [{ id: 'a', action: 'resume' }]
+  const got = await readAccount(client({ logs, rows: ROWS }))
+  assert.deepEqual(got.logs, logs)
+  assert.deepEqual(got.settings, EXPECTED)
+})
+
+test('logs that cannot be read stop the load with their error', async () => {
+  const sb = client({ rows: ROWS, fail: 'work_logs' })
+  await assert.rejects(readAccount(sb), { message: 'work_logs could not be read' })
+  assert.deepEqual(sb.asked, ['work_logs'])
+})
+
+test('settings that cannot be read stop the load too, instead of leaving the defaults', async () => {
+  // They used to be passed over, and the next save wrote the defaults over
+  // what the account had stored.
+  await assert.rejects(readAccount(client({ fail: 'work_settings' })), { message: 'work_settings could not be read' })
+})
+
+test('an account with no logs and no settings reads as empty logs and the defaults', async () => {
+  const got = await readAccount(client({ logs: null, rows: null }))
+  assert.deepEqual(got, { logs: [], settings: DEFAULTS })
 })

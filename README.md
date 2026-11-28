@@ -191,6 +191,7 @@ src/
 ├── screens/
 │   ├── ConfigScreen.svelte
 │   ├── SignInScreen.svelte
+│   ├── LoadFailedScreen.svelte
 │   ├── MainScreen.svelte
 │   ├── LogsScreen.svelte
 │   └── SettingsScreen.svelte
@@ -224,7 +225,7 @@ Real HR files hold personal attendance data and are git-ignored, so the tests us
 
 ### Trying the whole app without an account
 
-`npm run dev`, then open http://localhost:5173/working-hours-counter/dev/app.html. That page ([`dev/app-harness.js`](./dev/app-harness.js)) runs the real app, sign-in screen included, over a fake account: [`dev/fake-supabase.js`](./dev/fake-supabase.js) answers every request the Supabase client makes from tables kept in the browser tab, and refuses any request to another host, so nothing reaches a real project even when `.env` names one. Any email and password sign in. The account comes with a month of logs and a value for every setting that differs from the default, which makes a setting that failed to load easy to spot; `__settings()` in the console lists them. A reload keeps the session and what was saved, and the Reset button starts over. Like the page above, it never ships in the production build.
+`npm run dev`, then open http://localhost:5173/working-hours-counter/dev/app.html. That page ([`dev/app-harness.js`](./dev/app-harness.js)) runs the real app, sign-in screen included, over a fake account: [`dev/fake-supabase.js`](./dev/fake-supabase.js) answers every request the Supabase client makes from tables kept in the browser tab, and refuses any request to another host, so nothing reaches a real project even when `.env` names one. Any email and password sign in. The account comes with a month of logs and a value for every setting that differs from the default, which makes a setting that failed to load easy to spot; `__settings()` in the console lists them. To see what the app does when a read fails, add `?fail=work_logs.select` (or another table and operation) to the address, or set `__failNext` in the console; `__failNext = 'auth.logout'` makes the next sign-out fail as if the server could not be reached. A reload keeps the session and what was saved, and the Reset button starts over. Like the page above, it never ships in the production build.
 
 ---
 
