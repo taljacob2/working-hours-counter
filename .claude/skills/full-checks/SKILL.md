@@ -17,7 +17,7 @@ npm run test:py
 
 `npm run build` takes about ten seconds, rewrites `dist/` and `public/py/` (both git-ignored), and prints a few dozen
 Svelte accessibility warnings that were already there; only a non-zero exit code is a failure. `npm test` runs the HR
-import rules, the settings loader's tests and the rule for which day a session belongs to with Node's built-in runner and needs nothing installed, so a test there
+import rules, the settings loader's tests and the rule for which day a session belongs to, and Rebalance's day planning, with Node's built-in runner and needs nothing installed, so a test there
 imports only plain modules, never one that needs a package. `npm run test:py` runs the HR sheet parser tests and
 the report's tests for a stay past midnight, and needs Python with `pip install -r requirements.txt`; on a machine without that, say so in the reply instead of
 skipping it silently. All three commands also run on every pull request (`.github/workflows/tests.yml`), the build

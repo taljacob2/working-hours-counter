@@ -25,20 +25,20 @@ repeated here.
 - **An app that could not load its data no longer opens on default settings (2026-11-28, pull request 37).** A
   screen says the data could not be loaded and why, with a Try again button and a way to sign out, and a failed
   settings query counts as a failure too. Watched on the dev page, never on a real account.
+- **A session counts toward the day it started, across the whole app (2026-11-28, pull request 38, merge
+  `d2757d6`).** A pause after midnight is filed under the day the session started, on the main screen, in the office
+  auto-tracking, in hand edits and in the HR import, and the Excel report counts a stay past midnight forward. The
+  owner merged it on their word before trying it on real data.
 
 ## Now
 
-- **A session counts toward the day it started, across the whole app (branch `midnight-sessions`).** This was the
-  first item of the Next list, as a gap in the HR import, until the owner asked for it on 2026-11-28. Reading the code
-  for it showed the gap is not the import's alone. The app files every log under a day, its `date_key`, and counts
-  each day from its own logs. A button press after midnight is filed under the new day, so a session from 23:00 to
-  01:00 becomes an unpaired start on one day and an unpaired end on the next, and neither day counts it; the main
-  screen, which only looks at today's logs, shows nothing running after midnight. That was read in the code, not
-  watched. The HR import, for its part, neither checks such a session against HR's office hours nor moves it, and
-  stops a session it moves late in the evening at 23:59. What the owner decided is in `docs/design.md`. Done means:
-  the buttons, the office auto-tracking and the main screen file the end of a session under the day it started, the
-  main screen asks when a session from yesterday really ended once it has run longer than the daily maximum, the HR
-  import handles such sessions and rejoins the ones filed under two days before, and the pull request is merged.
+- **Rebalance keeps to the day a session belongs to, and to hours you choose (branch `rebalance-night-work`).** The
+  owner watched it go wrong on 2026-11-29: a night session from 00:30 to 10:30 came out of Rebalance as 22:37 the
+  evening before to 10:37. Rebalance read a log's day from its UTC time, so 00:30 in Israel counted as the day
+  before, and it let the start move back across midnight. This was the second item of the Next list, found the day
+  before and only read. The owner asked for the fix and for the hours Rebalance may use to become a setting. Done
+  means: Rebalance picks every time inside the day's hours on the day a session is filed under, the hours are a
+  setting, and the pull request is merged.
 
 ## Next, in this order
 
@@ -47,10 +47,6 @@ repeated here.
    entries that "end before they start". The Excel report now counts such a row forward, as a stay that ends the
    next day; the import should read it the same way, as an office stay of the day it started. Its office logs would
    then end after midnight, filed under that day, and the next day's home time would have to stay clear of them.
-2. **Rebalance reads a log's day from its UTC time in two places.** Found 2026-11-28 while making Rebalance keep a
-   log's `date_key`. The limits it sets when it extends or shortens a home session take the day from
-   `log.timestamp.slice(0, 10)` in `src/screens/LogsScreen.svelte`, which is the UTC date: in Israel, the day before
-   for a log between 00:00 and 02:59. Read in the code, not watched.
 
 ## Later, opportunistic
 

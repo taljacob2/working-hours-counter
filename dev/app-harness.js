@@ -71,6 +71,8 @@ function seed() {
     setting('rebalHistoryCap', '7'),
     setting('rebalRandomnessMinutes', '9'),
     setting('rebalMinHomeSessionMinutes', '20'),
+    setting('rebalEarliestTime', '05:30'),
+    setting('rebalLatestTime', '23:00'),
     setting('notifMorningEnabled', 'true'),
     setting('notifMorningTime', '07:30'),
     setting('notifEveningEnabled', 'true'),

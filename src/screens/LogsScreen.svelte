@@ -4,9 +4,10 @@
   import { getSupabase } from '../lib/supabase.js'
   import { revertOverrideChanges } from '../lib/hrImport.js'
   import { editDateKey } from '../lib/sessionDay.js'
+  import { dayFrame, computeDaySuggestion, excessOtSlotCapacity } from '../lib/rebalanceDay.js'
   import { fmtDuration, dateKey, computeNetMs, computeTotalMs, byTs,
            loggedDaysInMonth, monthBounds, monthCumulativeOtMs, isOffDay } from '../lib/timeUtils.js'
-  import { requiredHours, minimumDailyHours, maximumDailyHours, commuteGapMinutes, use24HourFormat, offDays, dayOverrides, rebalHistoryCap, rebalRandomnessMinutes, rebalMinHomeSessionMinutes } from '../stores/appStore.js'
+  import { requiredHours, minimumDailyHours, maximumDailyHours, commuteGapMinutes, use24HourFormat, offDays, dayOverrides, rebalHistoryCap, rebalRandomnessMinutes, rebalMinHomeSessionMinutes, rebalEarliestTime, rebalLatestTime } from '../stores/appStore.js'
 
   // Live clock for open-ended spans
   let now = new Date()
@@ -207,31 +208,7 @@
     return new Date(key + 'T12:00:00').toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })
   }
 
-  // How many ms of new home sessions can actually fit in a day's evening + morning slots.
-  // Mirrors computeHumanHoursBlocks slot logic without the neededMs cap.
-  function computeExcessOtSlotCapacity(sortedLogs, dateStr, commuteGapMins) {
-    const commuteMs = commuteGapMins * 60_000
-    const dayStart  = new Date(dateStr + 'T06:00:00').getTime()
-    const dayEnd    = new Date(dateStr + 'T22:00:00').getTime()
-    let eveningStart = new Date(dateStr + 'T17:00:00').getTime()
-    if (sortedLogs.length > 0) {
-      const last = sortedLogs[sortedLogs.length - 1]
-      eveningStart = last.platform === 'office'
-        ? new Date(last.timestamp).getTime() + commuteMs
-        : new Date(last.timestamp).getTime() + 60_000
-    }
-    let morningEnd = new Date(dateStr + 'T09:00:00').getTime()
-    if (sortedLogs.length > 0) {
-      const first = sortedLogs[0]
-      const firstTs = new Date(first.timestamp).getTime()
-      morningEnd = (first.platform === 'home' && first.action === 'resume')
-        ? firstTs
-        : (first.platform === 'office' ? firstTs - commuteMs : firstTs - 60_000)
-    }
-    return Math.max(0, dayEnd - eveningStart) + Math.max(0, morningEnd - dayStart)
-  }
-
-  function suggestRebalancing(cells, minMs, maxMs, reqMs, offDays = [], dayOverrides = {}, logs = [], commuteGapMins = 45) {
+  function suggestRebalancing(cells, minMs, maxMs, reqMs, offDays = [], dayOverrides = {}, logs = [], commuteGapMins = 45, hours = undefined) {
     const dayIsOff = key => isOffDay(key, offDays, dayOverrides)
 
     // Mutable working copies — only logged days matter
@@ -317,7 +294,7 @@
 
     for (const rec of pass3Recipients) {
       const recLogs   = logs.filter(l => l.date_key === rec.key).sort(byTs)
-      const slotCap   = computeExcessOtSlotCapacity(recLogs, rec.key, commuteGapMins)
+      const slotCap   = excessOtSlotCapacity(recLogs, rec.key, commuteGapMins, dayFrame(rec.key, hours, logs))
       const maxForRec = Math.min(slotCap, maxMs - rec.currentMs)
       if (maxForRec <= 0) continue
       let given = 0
@@ -349,6 +326,10 @@
     return { transfers, stillUnderMin, stillAboveMax, noViolations, excessOtRecipients }
   }
 
+  // The hours Rebalance may use (Settings). Every reactive block below that plans
+  // a day names it, so the plan is redone when it changes.
+  $: rebalWindow = { earliest: $rebalEarliestTime, latest: $rebalLatestTime }
+
   $: rebalancing = (showRebalancing && viewingEntryIdx === null)
     ? suggestRebalancing(
         calDays.filter(Boolean),
@@ -358,7 +339,8 @@
         $offDays,
         $dayOverrides,
         effectiveLogs,
-        $commuteGapMinutes
+        $commuteGapMinutes,
+        rebalWindow
       )
     : null
 
@@ -478,13 +460,13 @@
   // the day's theoretical OT — a lot of that can be office-sourced (never touched) or split
   // across sessions too small to fully satisfy a big ask, so this simulates the real cap
   // rather than trusting the theoretical number.
-  function achievableCutForDay(dk, netMs, reqMs, maxMs, commuteGapMins, minSessionMs) {
+  function achievableCutForDay(dk, netMs, reqMs, maxMs, commuteGapMins, minSessionMs, hours) {
     const theoretical = netMs - reqMs
     if (theoretical <= 0) return 0
     const dayLogs = effectiveLogs.filter(l => l.date_key === dk).sort(byTs)
     if (!dayLogs.length) return 0
     const synthetic = { stillAboveMax: [], excessOtRecipients: new Set() }
-    const sugg = computeDaySuggestion(dayLogs, dk, synthetic, { [dk]: -theoretical }, maxMs, commuteGapMins, netMs, minSessionMs)
+    const sugg = computeDaySuggestion(dayLogs, dk, synthetic, { [dk]: -theoretical }, maxMs, commuteGapMins, netMs, minSessionMs, dayFrame(dk, hours, effectiveLogs))
     return Math.abs(sugg ? simulateSuggestionDeltaMs(dayLogs, sugg) : 0)
   }
 
@@ -507,7 +489,7 @@
       .map(c => {
         const theoreticalAvail = Math.max(0, c.netMs - reqMs)
         if (theoreticalAvail <= 0) return { key: c.key, avail: 0 }
-        const achievable = achievableCutForDay(c.key, c.netMs, reqMs, maxMs, $commuteGapMinutes, $rebalMinHomeSessionMinutes * 60_000)
+        const achievable = achievableCutForDay(c.key, c.netMs, reqMs, maxMs, $commuteGapMinutes, $rebalMinHomeSessionMinutes * 60_000, rebalWindow)
         return { key: c.key, avail: Math.min(theoreticalAvail, achievable) }
       })
       .filter(d => d.avail > 0)
@@ -583,7 +565,7 @@
       const dayLogs = effectiveLogs.filter(l => l.date_key === dk).sort(byTs)
       if (!dayLogs.length) continue
       const netMs = computeNetMs(dayLogs)
-      const sugg = computeDaySuggestion(dayLogs, dk, rebalancing, baseRebalMap, maxMs, $commuteGapMinutes, netMs, $rebalMinHomeSessionMinutes * 60_000)
+      const sugg = computeDaySuggestion(dayLogs, dk, rebalancing, baseRebalMap, maxMs, $commuteGapMinutes, netMs, $rebalMinHomeSessionMinutes * 60_000, dayFrame(dk, rebalWindow, effectiveLogs))
       achievable += Math.abs(sugg ? simulateSuggestionDeltaMs(dayLogs, sugg) : 0)
     }
     // Cap each recipient to at most what donors can actually deliver
@@ -621,7 +603,7 @@
       const dayLogs = effectiveLogs.filter(l => l.date_key === dk).sort(byTs)
       if (!dayLogs.length) continue
       const netMs = computeNetMs(dayLogs)
-      const sugg = computeDaySuggestion(dayLogs, dk, rebalancing, effectiveRebalMap, maxMs, $commuteGapMinutes, netMs, $rebalMinHomeSessionMinutes * 60_000)
+      const sugg = computeDaySuggestion(dayLogs, dk, rebalancing, effectiveRebalMap, maxMs, $commuteGapMinutes, netMs, $rebalMinHomeSessionMinutes * 60_000, dayFrame(dk, rebalWindow, effectiveLogs))
       const delta = sugg ? simulateSuggestionDeltaMs(dayLogs, sugg) : 0
       const dayCell = calDays.find(c => c?.key === dk)
       const currentOt = dayCell?.otMs ?? 0
@@ -649,221 +631,9 @@
     return { projectedOt: cumOt + totalDelta, delta: totalDelta, breakdown, unplacedMs }
   })()
 
-  function computeHumanHoursBlocks(sortedLogs, neededMs, dateStr, commuteGapMins) {
-    const commuteMs = commuteGapMins * 60_000
-    const dayStart  = new Date(dateStr + 'T06:00:00').getTime()
-    const dayEnd    = new Date(dateStr + 'T22:00:00').getTime()
-
-    // Evening slot: after last log (+ commute gap if office, else 1 min)
-    let eveningStart = new Date(dateStr + 'T17:00:00').getTime()
-    if (sortedLogs.length > 0) {
-      const last   = sortedLogs[sortedLogs.length - 1]
-      const lastTs = new Date(last.timestamp).getTime()
-      eveningStart = last.platform === 'office' ? lastTs + commuteMs : lastTs + 60_000
-    }
-    const eveningCap = Math.max(0, dayEnd - eveningStart)
-
-    // Morning slot: before first log
-    // If first log is a home resume, extend it backward instead of creating a new block
-    let morningEnd = new Date(dateStr + 'T09:00:00').getTime()
-    let morningFirstHomeResume = null
-    if (sortedLogs.length > 0) {
-      const first   = sortedLogs[0]
-      const firstTs = new Date(first.timestamp).getTime()
-      if (first.platform === 'home' && first.action === 'resume') {
-        morningEnd = firstTs
-        morningFirstHomeResume = first
-      } else {
-        morningEnd = first.platform === 'office' ? firstTs - commuteMs : firstTs - 60_000
-      }
-    }
-    const morningCap = Math.max(0, morningEnd - dayStart)
-
-    const blocks = []
-    let remaining = neededMs
-
-    if (eveningCap > 0 && remaining > 0) {
-      const take = Math.min(eveningCap, remaining)
-      blocks.push({
-        kind:       'new_block',
-        resumeTs:   new Date(eveningStart).toISOString(),
-        pauseTs:    new Date(eveningStart + take).toISOString(),
-        durationMs: take
-      })
-      remaining -= take
-    }
-
-    if (morningCap > 0 && remaining > 0) {
-      const take = Math.min(morningCap, remaining)
-      if (morningFirstHomeResume) {
-        blocks.push({
-          kind:       'extend_resume',
-          logId:      morningFirstHomeResume.id,
-          originalTs: morningFirstHomeResume.timestamp,
-          newTs:      new Date(morningEnd - take).toISOString(),
-          durationMs: take
-        })
-      } else {
-        blocks.push({
-          kind:       'new_block',
-          resumeTs:   new Date(morningEnd - take).toISOString(),
-          pauseTs:    new Date(morningEnd).toISOString(),
-          durationMs: take
-        })
-      }
-      remaining -= take
-    }
-
-    return { type: 'create_blocks', blocks, totalDeltaMs: neededMs - remaining, isPartial: remaining > 0 }
-  }
-
-  // Pure per-day suggestion function — called by the reactive and by applyAllRebalance
-  function computeDaySuggestion(sortedDayLogs, dateStr, rebalancing, rebalMap, maxMs, commuteGapMins, netMs, minSessionMs = 0) {
-    if (!sortedDayLogs.length) return null
-
-    const isStillAboveMax = rebalancing?.stillAboveMax?.includes(dateStr) ?? false
-
-    let deltaMs
-    if (isStillAboveMax) {
-      deltaMs = -(Math.max(0, netMs - maxMs))
-      if (deltaMs === 0) return null
-    } else if (rebalMap[dateStr] != null) {
-      deltaMs = rebalMap[dateStr]
-      if (deltaMs === 0) return null
-    } else {
-      return null
-    }
-
-    const logsCopy = sortedDayLogs
-
-    const isExcessOtRec = !isStillAboveMax &&
-      (rebalancing?.excessOtRecipients?.has(dateStr) ?? false)
-    if (isExcessOtRec && deltaMs > 0) {
-      return computeHumanHoursBlocks(logsCopy, deltaMs, dateStr, commuteGapMins)
-    }
-
-    let openHomeResume = null
-    for (const l of logsCopy) {
-      if (l.platform === 'home') {
-        if (l.action === 'resume') openHomeResume = l
-        else if (l.action === 'pause') openHomeResume = null
-      }
-    }
-
-    if (deltaMs > 0 && openHomeResume) {
-      const curTs = new Date(openHomeResume.timestamp).getTime()
-      let limitTs = new Date(dateStr + 'T23:59:59').getTime()
-      const nextOffice = logsCopy.find(l => l.timestamp > openHomeResume.timestamp && l.platform === 'office')
-      if (nextOffice) limitTs = new Date(nextOffice.timestamp).getTime() - (commuteGapMins * 60_000)
-      const inc = Math.min(deltaMs, limitTs - curTs)
-      // inc is the resulting session's entire length (curTs is the open resume's own start) —
-      // skip rather than pause into a sliver shorter than the configured minimum.
-      if (inc > 0 && inc >= minSessionMs) return { type: 'create_log', action: 'pause', newTs: new Date(curTs + inc).toISOString(), deltaMs: inc, isPartial: inc < deltaMs }
-    }
-
-    const getBenefit = (oldTs, newTs) => {
-      const getDist = dt => { const c = new Date(dt); c.setHours(13, 30, 0, 0); return Math.abs(dt.getTime() - c.getTime()) }
-      return getDist(new Date(oldTs)) - getDist(new Date(newTs))
-    }
-
-    if (deltaMs < 0) {
-      const needed = -deltaMs
-      const candidates = []
-      for (let i = 0; i < logsCopy.length; i++) {
-        const log = logsCopy[i]
-        if (log.platform !== 'home') continue
-        if (log.action === 'pause') {
-          const prev = logsCopy[i - 1]
-          if (prev?.action === 'resume' && prev.platform === 'home') {
-            const sessionMs = new Date(log.timestamp) - new Date(prev.timestamp)
-            if (sessionMs > 0) {
-              if (needed >= sessionMs) {
-                candidates.push({ isDeleteSession: true, resumeLogId: prev.id, pauseLogId: log.id, sessionDurationMs: sessionMs, appliedRed: sessionMs, isPartial: needed > sessionMs })
-              } else {
-                // Never trim a session down to less than the configured minimum — cap the
-                // reduction at whatever leaves exactly the floor, and mark the shortfall partial.
-                const appliedRed = Math.min(needed, Math.max(0, sessionMs - minSessionMs))
-                if (appliedRed > 0) {
-                  const newTsIso = new Date(new Date(log.timestamp).getTime() - appliedRed).toISOString()
-                  candidates.push({ logId: log.id, originalTs: log.timestamp, newTs: newTsIso, deltaMs: appliedRed, isPartial: appliedRed < needed, appliedRed, benefit: getBenefit(log.timestamp, newTsIso) })
-                }
-              }
-            }
-          }
-        } else if (log.action === 'resume') {
-          const next = logsCopy[i + 1]
-          if (next?.action === 'pause' && next.platform === 'home') {
-            const sessionMs = new Date(next.timestamp) - new Date(log.timestamp)
-            if (sessionMs > 0) {
-              if (needed >= sessionMs) {
-                candidates.push({ isDeleteSession: true, resumeLogId: log.id, pauseLogId: next.id, sessionDurationMs: sessionMs, appliedRed: sessionMs, isPartial: needed > sessionMs })
-              } else {
-                const appliedRed = Math.min(needed, Math.max(0, sessionMs - minSessionMs))
-                if (appliedRed > 0) {
-                  const newTsIso = new Date(new Date(log.timestamp).getTime() + appliedRed).toISOString()
-                  candidates.push({ logId: log.id, originalTs: log.timestamp, newTs: newTsIso, deltaMs: appliedRed, isPartial: appliedRed < needed, appliedRed, benefit: getBenefit(log.timestamp, newTsIso) })
-                }
-              }
-            }
-          }
-        }
-      }
-      if (candidates.length > 0) {
-        candidates.sort((a, b) => b.appliedRed !== a.appliedRed ? b.appliedRed - a.appliedRed : (b.benefit ?? 0) - (a.benefit ?? 0))
-        const best = candidates[0]
-        if (best.isDeleteSession) return { type: 'delete_session', resumeLogId: best.resumeLogId, pauseLogId: best.pauseLogId, sessionDurationMs: best.sessionDurationMs, isPartial: best.isPartial }
-        return { logId: best.logId, originalTs: best.originalTs, newTs: best.newTs, deltaMs: best.deltaMs, isPartial: best.isPartial }
-      }
-    } else {
-      const needed = deltaMs
-      const candidates = []
-      for (let i = 0; i < logsCopy.length; i++) {
-        const log = logsCopy[i]
-        if (log.platform !== 'home') continue
-        if (log.action === 'pause') {
-          const next = logsCopy[i + 1]
-          const curTs = new Date(log.timestamp).getTime()
-          let limitTs = new Date(log.timestamp.slice(0, 10) + 'T23:59:59').getTime()
-          if (next) { limitTs = new Date(next.timestamp).getTime(); if (next.platform === 'office') limitTs -= commuteGapMins * 60_000 }
-          const inc = limitTs - curTs
-          if (inc > 0) { const appliedInc = Math.min(inc, needed); const newTsIso = new Date(curTs + appliedInc).toISOString(); candidates.push({ logId: log.id, originalTs: log.timestamp, newTs: newTsIso, deltaMs: needed, isPartial: appliedInc < needed, appliedInc, benefit: getBenefit(log.timestamp, newTsIso) }) }
-        } else if (log.action === 'resume') {
-          const prev = logsCopy[i - 1]
-          const curTs = new Date(log.timestamp).getTime()
-          let limitTs = new Date(log.timestamp.slice(0, 10) + 'T06:00:00').getTime()
-          if (prev) { limitTs = new Date(prev.timestamp).getTime(); if (prev.platform === 'office') limitTs += commuteGapMins * 60_000 }
-          const inc = curTs - limitTs
-          if (inc > 0) { const appliedInc = Math.min(inc, needed); const newTsIso = new Date(curTs - appliedInc).toISOString(); candidates.push({ logId: log.id, originalTs: log.timestamp, newTs: newTsIso, deltaMs: needed, isPartial: appliedInc < needed, appliedInc, benefit: getBenefit(log.timestamp, newTsIso) }) }
-        }
-      }
-      if (candidates.length > 0) {
-        candidates.sort((a, b) => b.appliedInc !== a.appliedInc ? b.appliedInc - a.appliedInc : b.benefit - a.benefit)
-        const best = candidates[0]
-        return { logId: best.logId, originalTs: best.originalTs, newTs: best.newTs, deltaMs: best.deltaMs, isPartial: best.isPartial }
-      }
-    }
-
-    if (deltaMs > 0 && !openHomeResume) {
-      const lastLog = logsCopy[logsCopy.length - 1]
-      let startTs = new Date(dateStr + 'T17:00:00').getTime()
-      if (lastLog) { startTs = new Date(lastLog.timestamp).getTime(); startTs += lastLog.platform === 'office' ? commuteGapMins * 60_000 : 60_000 }
-      const limitTs = new Date(dateStr + 'T23:59:59').getTime()
-      let endTs = Math.min(startTs + deltaMs, limitTs)
-      // Skip rather than create a brand-new home session shorter than the configured minimum.
-      if (endTs - startTs < minSessionMs) return null
-      return { type: 'create_block_logs', resumeTs: new Date(startTs).toISOString(), pauseTs: new Date(endTs).toISOString(), deltaMs: endTs - startTs, isPartial: startTs + deltaMs > limitTs }
-    }
-
-    const homeLogs = logsCopy.filter(l => l.platform === 'home')
-    if (!homeLogs.length) return null
-    const last = homeLogs[homeLogs.length - 1]
-    const adj = last.action === 'pause' ? deltaMs : -deltaMs
-    return { logId: last.id, originalTs: last.timestamp, newTs: new Date(new Date(last.timestamp).getTime() + adj).toISOString(), deltaMs: adj, isPartial: false }
-  }
-
   // Per-day log adjustment suggestion (thin reactive wrapper) — disabled in view mode
   $: logAdjustmentSuggestion = (showRebalancing && viewingEntryIdx === null && viewDayLogs.length > 0)
-    ? computeDaySuggestion([...viewDayLogs].sort(byTs), $selectedDate, rebalancing, effectiveRebalMap, $maximumDailyHours * 3_600_000, $commuteGapMinutes, selNetMs, $rebalMinHomeSessionMinutes * 60_000)
+    ? computeDaySuggestion([...viewDayLogs].sort(byTs), $selectedDate, rebalancing, effectiveRebalMap, $maximumDailyHours * 3_600_000, $commuteGapMinutes, selNetMs, $rebalMinHomeSessionMinutes * 60_000, dayFrame($selectedDate, rebalWindow, effectiveLogs))
     : null
 
   // Unified sorted table rows: existing logs interleaved with suggestion rows
@@ -1028,7 +798,7 @@
       const dayLogs = currentLogs.filter(l => l.date_key === dk).sort(byTs)
       if (!dayLogs.length) continue
       const netMs = computeNetMs(dayLogs)
-      const sugg = computeDaySuggestion(dayLogs, dk, rebalancing, effectiveRebalMap, maxMs, commuteGapMins, netMs, minSessionMs)
+      const sugg = computeDaySuggestion(dayLogs, dk, rebalancing, effectiveRebalMap, maxMs, commuteGapMins, netMs, minSessionMs, dayFrame(dk, rebalWindow, currentLogs))
       if (!sugg) continue
 
       const base = { platform: 'home', date_key: dk }
