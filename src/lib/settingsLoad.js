@@ -65,6 +65,8 @@ export function resolveSettings(rows, local = () => null, newId = () => crypto.r
     rebalHistoryCap: parseInt(text('rebalHistoryCap', 'whl_rebal_history_cap', '0'), 10),
     rebalRandomnessMinutes: parseInt(text('rebalRandomnessMinutes', 'whl_rebal_randomness', '5'), 10),
     rebalMinHomeSessionMinutes: parseInt(text('rebalMinHomeSessionMinutes', 'whl_rebal_min_session', '15'), 10),
+    rebalEarliestTime: text('rebalEarliestTime', 'whl_rebal_earliest', '06:00'),
+    rebalLatestTime: text('rebalLatestTime', 'whl_rebal_latest', '22:00'),
 
     notifMorningEnabled: flag('notifMorningEnabled', 'whl_notif_morning', 'false'),
     notifMorningTime: text('notifMorningTime', 'whl_notif_morning_time', '09:00'),

@@ -1,6 +1,6 @@
 <script>
   import { onMount, onDestroy } from 'svelte'
-  import { requiredHours, minimumDailyHours, maximumDailyHours, commuteGapMinutes, use24HourFormat, offDays, dayOverrides, logs, screen, user, showToast, loading, officeLocations, activeOfficeId, autoTrackEnabled, rebalHistoryCap, rebalRandomnessMinutes, rebalMinHomeSessionMinutes, notifMorningEnabled, notifMorningTime, notifEveningEnabled, notifEveningTime, notifTargetEnabled, notifTargetHoursOverride, notifDeliverVia, companyName, employeeName, employeeCode, cardNumber, payrollNumber, employmentStartDate, workAgreementText } from '../stores/appStore.js'
+  import { requiredHours, minimumDailyHours, maximumDailyHours, commuteGapMinutes, use24HourFormat, offDays, dayOverrides, logs, screen, user, showToast, loading, officeLocations, activeOfficeId, autoTrackEnabled, rebalHistoryCap, rebalRandomnessMinutes, rebalMinHomeSessionMinutes, rebalEarliestTime, rebalLatestTime, notifMorningEnabled, notifMorningTime, notifEveningEnabled, notifEveningTime, notifTargetEnabled, notifTargetHoursOverride, notifDeliverVia, companyName, employeeName, employeeCode, cardNumber, payrollNumber, employmentStartDate, workAgreementText } from '../stores/appStore.js'
   import { requestNotificationPermission, isPushSupported, getPushSubscriptionStatus, subscribeToPush, unsubscribeFromPush } from '../lib/notifications.js'
   import { getSupabase } from '../lib/supabase.js'
   import { exportCsv, saveFile } from '../lib/exportUtils.js'
@@ -40,6 +40,13 @@
 
   let rebalMinSessionLocal = 15
   rebalMinHomeSessionMinutes.subscribe(v => rebalMinSessionLocal = v)
+
+  let rebalEarliestLocal = '06:00'
+  rebalEarliestTime.subscribe(v => rebalEarliestLocal = v)
+  let rebalLatestLocal = '22:00'
+  rebalLatestTime.subscribe(v => rebalLatestLocal = v)
+  // Both 'HH:MM', so they compare as text.
+  $: rebalHoursValid = /^\d{2}:\d{2}$/.test(rebalEarliestLocal || '') && /^\d{2}:\d{2}$/.test(rebalLatestLocal || '') && rebalEarliestLocal < rebalLatestLocal
 
   let companyNameLocal = ''
   companyName.subscribe(v => companyNameLocal = v)
@@ -164,6 +171,10 @@
   function onGapNumber(e)  { commuteGapLocal = Math.min(180, Math.max(0, parseInt(e.target.value) || 45)) }
 
   async function saveSettings() {
+    if (!rebalHoursValid) {
+      showToast('The earliest time Rebalance may use has to come before the latest — nothing was saved.', 'error')
+      return
+    }
     requiredHours.set(reqHoursLocal)
     localStorage.setItem('whl_req_hours', String(reqHoursLocal))
 
@@ -187,6 +198,11 @@
 
     rebalMinHomeSessionMinutes.set(rebalMinSessionLocal)
     localStorage.setItem('whl_rebal_min_session', String(rebalMinSessionLocal))
+
+    rebalEarliestTime.set(rebalEarliestLocal)
+    localStorage.setItem('whl_rebal_earliest', rebalEarliestLocal)
+    rebalLatestTime.set(rebalLatestLocal)
+    localStorage.setItem('whl_rebal_latest', rebalLatestLocal)
 
     companyName.set(companyNameLocal)
     localStorage.setItem('whl_company_name', companyNameLocal)
@@ -239,6 +255,8 @@
       { key: 'rebalHistoryCap', value: String(rebalHistoryCapLocal) },
       { key: 'rebalRandomnessMinutes', value: String(rebalRandomnessLocal) },
       { key: 'rebalMinHomeSessionMinutes', value: String(rebalMinSessionLocal) },
+      { key: 'rebalEarliestTime', value: rebalEarliestLocal },
+      { key: 'rebalLatestTime', value: rebalLatestLocal },
       { key: 'notifMorningEnabled', value: String(notifMorningEnabledLocal) },
       { key: 'notifMorningTime',    value: notifMorningTimeLocal },
       { key: 'notifEveningEnabled', value: String(notifEveningEnabledLocal) },
@@ -828,6 +846,23 @@
       </div>
       <p class="info-text" style="margin-top: 0.5rem; font-size: 0.8rem">
         Rebalancing won't trim a home session down to a sliver or create a new one shorter than this — a session that would end up too short is deleted or skipped entirely instead. Set to 0 to disable.
+      </p>
+    </div>
+
+    <div style="margin-top: 1.5rem">
+      <label for="rebal-earliest">Hours Rebalance May Use</label>
+      <div class="hours-row" style="margin-top: 0.25rem">
+        <input id="rebal-earliest" type="time" bind:value={rebalEarliestLocal} aria-label="Earliest time" />
+        <span class="hours-label">to</span>
+        <input id="rebal-latest" type="time" bind:value={rebalLatestLocal} aria-label="Latest time" />
+      </div>
+      {#if !rebalHoursValid}
+        <p class="info-text" style="margin-top: 0.5rem; font-size: 0.8rem; color: var(--color-ot-neg)">
+          The earliest time has to come before the latest.
+        </p>
+      {/if}
+      <p class="info-text" style="margin-top: 0.5rem; font-size: 0.8rem">
+        Rebalancing only adds, extends or moves home time between these hours, on the day a session belongs to. It never moves a session across midnight, and leaves alone a night session that already runs past it. If you work nights, widen this, for example to 00:00–23:59.
       </p>
     </div>
 

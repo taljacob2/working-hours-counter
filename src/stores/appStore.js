@@ -23,6 +23,11 @@ export const rebalRandomnessMinutes = writable(5)
 // minutes. Prevents unnaturally tiny slivers (e.g. a 5-minute home stint) when a day's target
 // delta is small. 0 disables the floor entirely.
 export const rebalMinHomeSessionMinutes = writable(15)
+// The hours of a day Rebalance may place, extend or move home time in, as 'HH:MM'.
+// Every time it picks falls between them, on the day a session is filed under,
+// so it never moves a session across midnight (src/lib/rebalanceDay.js).
+export const rebalEarliestTime = writable('06:00')
+export const rebalLatestTime = writable('22:00')
 // Per-date overrides: { 'YYYY-MM-DD': 'work' | 'off' }. Takes precedence over offDays.
 export const dayOverrides = writable({})
 

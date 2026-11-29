@@ -212,7 +212,7 @@ src/
 ### Tests
 
 ```bash
-npm test          # HR import rules, what loads at sign-in, and which day a session belongs to (tests/*.test.mjs) — Node's built-in runner, no extra dependencies
+npm test          # HR import rules, what loads at sign-in, which day a session belongs to, and Rebalance's day planning (tests/*.test.mjs) — Node's built-in runner, no extra dependencies
 npm run test:py   # reading HR's sheet, and the report's stays past midnight (tests/test_*.py) — needs `pip install -r requirements.txt`
 ```
 

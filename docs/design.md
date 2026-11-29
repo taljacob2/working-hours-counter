@@ -130,6 +130,25 @@ and why.
   - The Excel report counts an exit that is earlier on the clock than its entry as the next day's, so a row from
     23:00 to 01:00 is two hours, not minus twenty-two. HR's own night-shift rows are counted the same way.
 
+### Rebalance (`src/lib/rebalanceDay.js`)
+
+- **Every time Rebalance picks falls inside the day's hours, on the day a session is filed under (2026-11-29).**
+  The owner reported a night session from 00:30 to 10:30 that came out of Rebalance as 22:37 the evening before to
+  10:37. Rebalance took a log's day from its UTC time, so 00:30 in Israel counted as the day before, and the limit for
+  moving a start earlier became 06:00 of that day. Run on the old code, the owner's day gives exactly 22:37. Asked
+  whether to fix it, the owner answered "Yes, fix it". Now a day's frame runs from the earliest to the latest time
+  allowed, on the day's own date, and starts no earlier than a minute after the previous night's session ends.
+  Rebalance never moves a session across midnight in either direction, and leaves alone a session that already
+  runs past it. The day planning moved out of the Logs screen into `src/lib/rebalanceDay.js`, unchanged apart from
+  the frame, so that the tests can run it.
+- **The hours Rebalance may use are a setting, 06:00 to 22:00 by default (2026-11-29).** Asked whether the hours
+  should change for someone who works nights, the owner chose "Make them a setting". Claude's question said
+  Rebalance used 06:00 to 22:00; only part of it did, and extending a session went up to 23:59. Now one window
+  applies to all of it, so by default an extension stops at 22:00 instead of 23:59; setting the latest time to 23:59
+  gives the old reach back. Claude's choices within it: the window lies inside one day, earliest before latest, and
+  Settings refuses to save it otherwise; a window across midnight was not built, because a session starts on its own
+  day and Rebalance should not create one that crosses midnight.
+
 ### Tests and working conventions
 
 - **Tests use what the project already has (2026-11-27).** `npm test` uses Node's built-in test runner and
