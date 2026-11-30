@@ -19,6 +19,14 @@ and why.
   Why: the owner asked for it in these words, "the HR hours are the source of truth", and the app's own office logs
   come from a geofence and from button presses that are minutes off the badge. Not chosen: keeping the app's times
   where they differ only slightly, because any tolerance leaves two records that disagree.
+- **HR is right by definition, so its times are never questioned (2026-11-29).** The owner, in these words: "HR is
+  always right by definition". So when an import's result looks wrong, look for the cause on the app's side, such as a
+  day the app never logged or a time typed in by hand long afterwards, and do not ask the owner whether HR is right.
+  The case behind it: November's first import raised the month's OT by 11:53 and the owner doubted it. All of it came
+  from HR's record: 10:07 was an office day on 22 November that the app had never logged, and 2:39 was an exit on 8
+  November that had been typed in by hand eighteen days later. Claude asked the owner whether HR was right about those
+  two days, and the owner said yes to both. Not chosen: a choice in the preview to keep the app's office hours over
+  HR's on a given day.
 - **A home session that collides is moved, not cut (2026-11-27).** A home session that overlaps HR's office hours, or
   falls inside the commute gap around them, keeps its full length and goes to the nearest free time of the same day.
   It moves in one piece if any free gap can hold it, a session standing where it lands is pushed along, and it is
