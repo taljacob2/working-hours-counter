@@ -23,14 +23,21 @@ jobs:
           node-version: 22
           cache: 'npm'
 
+      # The Gradle cache keeps the build's dependencies between runs. Without it
+      # every run downloads all of them from Maven Central, which turns away the
+      # shared runners with "429 Too Many Requests" when they ask for too much.
       - name: Set up Java 21
         uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
           java-version: '21'
+          cache: 'gradle'
 
+      # Version 3 always asked sdkmanager for the old "tools" package, which the
+      # runners' cmdline-tools 16.0 no longer has, so the step failed. Version 4
+      # installs only platform-tools by default.
       - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
 
       - name: Install dependencies
         run: npm ci
@@ -87,7 +94,10 @@ jobs:
           if-no-files-found: error
           retention-days: 90
 
+      # Only builds of master become a release. A run started by hand on another
+      # branch, to try a change to this workflow, still uploads its APK above.
       - name: Create GitHub Release
+        if: github.ref == 'refs/heads/master'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
